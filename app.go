@@ -4579,11 +4579,17 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 	}
 	a.runProjects[runKey] = projKey
 	a.mu.Unlock()
-	// Маркер активного прогона ставится внутри горутины прогона (ниже): build.sh
-	// читает running.json и не перезапускает клиент поверх работающего агента.
-	// Раньше маркер ставился и снимался здесь, в синхронной части, а сам прогон
-	// уходил в горутину — файл удалялся через миллисекунды, и «идёт прогон» было
-	// не видно ни build.sh, ни скриптам перезапуска.
+	// Маркер — сразу, до тяжёлой подготовки (дерево, индекс символов по всем
+	// папкам workspace, MCP до 20 с). Иначе UI уже «занят», а ActiveRuns ещё
+	// пуст: watchdog через ~6 с пишет «прогон завершён, сигнал не дошёл» и
+	// выкидывает очередь, хотя бэкенд только индексирует папки.
+	a.markRunStart(sid)
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			a.markRunEnd(sid)
+		}
+	}()
 
 	hasImages := false
 	attNames := make([]string, 0, len(attachments))
@@ -4870,8 +4876,8 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 		)})
 	}
 
+	handedOff = true
 	go func() {
-		a.markRunStart(sid)
 		defer a.markRunEnd(sid)
 		a.setRunActive(true)
 		defer a.setRunActive(false)
@@ -4907,6 +4913,18 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 			}
 			a.emitRun(sid, runID, evt)
 		}
+		// Паника в прогоне раньше оставляла UI «занятым» без done/error — тот же
+		// симптом, что и у watchdog. Сообщаем в чат и закрываем дорожку.
+		defer func() {
+			if rec := recover(); rec != nil {
+				msg := fmt.Sprintf("внутренний сбой прогона: %v", rec)
+				a.logAgentLine(msg)
+				if stillCurrent() {
+					a.emitRun(sid, runID, agent.Event{Type: "error", Content: msg})
+					a.emitRun(sid, runID, agent.Event{Type: "persist", Content: "1"})
+				}
+			}
+		}()
 		var newHist []llm.Message
 		var err error
 		runStart := time.Now()
