@@ -1,5 +1,6 @@
 // Edited by nc.ai 0.8.5.2 on macbook 2026-10-12 20:40:10
 // Edited by nc.ai 0.8.9.0 on new-admin-pc 2026-10-19 16:20:35
+// Edited by nc.ai 1.1.15 on macbook 2026-11-11 21:30:05
 package config
 
 import (
@@ -32,14 +33,21 @@ const (
 
 // MCPServerSettings is one MCP server card in Settings (no secrets in JSON).
 type MCPServerSettings struct {
-	ID           string            `json:"id"`
-	Label        string            `json:"label,omitempty"`
-	Enabled      bool              `json:"enabled"`
-	Transport    string            `json:"transport,omitempty"`
-	Command      string            `json:"command,omitempty"`
-	Args         []string          `json:"args,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
-	CWD          string            `json:"cwd,omitempty"`
+	ID        string            `json:"id"`
+	Label     string            `json:"label,omitempty"`
+	Enabled   bool              `json:"enabled"`
+	Transport string            `json:"transport,omitempty"`
+	Command   string            `json:"command,omitempty"`
+	Args      []string          `json:"args,omitempty"`
+	Env       map[string]string `json:"env,omitempty"`
+	CWD       string            `json:"cwd,omitempty"`
+	// URL — адрес hosted-сервера (transport=http). Токены сюда не пишем:
+	// авторизация — отдельным хранилищем секретов.
+	URL string `json:"url,omitempty"`
+	// Headers — статические заголовки запроса, кроме Authorization
+	// (его подставляет UI из хранилища секретов).
+	Headers      map[string]string `json:"headers,omitempty"`
+	AllowPrivate bool              `json:"allowPrivate,omitempty"`
 	TimeoutSec   int               `json:"timeoutSec,omitempty"`
 	EnabledTools []string          `json:"enabledTools,omitempty"`
 }

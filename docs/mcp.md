@@ -1,10 +1,11 @@
 <!-- Edited by nc.ai 0.8.5.3 on macbook 2026-10-12 21:50:37 -->
 <!-- Edited by nc.ai 0.8.5.4 on new-admin-pc 2026-10-13 10:29:40 -->
+<!-- Edited by nc.ai 1.1.15 on macbook 2026-11-11 21:31:17 -->
 # MCP в NotCursor — дизайн (без кода)
 
 Статус: **MVP stdio + автоустановка пресетов в 0.8.5.1** (`internal/mcp`, Settings → MCP).
+**Streamable HTTP — с 1.1.16** (JSON + SSE, статические заголовки, SSRF-проверка); OAuth пока нет.
 Кодинг-пресеты и порядок работы: [`mcp-coding-servers.md`](mcp-coding-servers.md).
-HTTP/SSE/OAuth — ещё нет.
 
 Зачем: одна шина инструментов вместо десятка прошитых интеграций. Пользователь на Custom-
 провайдере (Ollama / LM Studio / любой OpenAI-совместимый эндпоинт) получает доступ к чужим
@@ -144,7 +145,19 @@ Credential Manager на Windows). В `settings.json` секретов быть �
 - Остановка: по выходу приложения завершаем процессы. На Windows — Job Object с
   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, иначе остаются осиротевшие `node`/`python`.
 
-### Streamable HTTP (этап 2)
+### Streamable HTTP (этап 2, сделано в 1.1.16 — без OAuth)
+
+Реализация: `internal/mcp/client_http.go` (`StartHTTP`, `httpSession`), карточка «Добавить URL-сервер»
+в Settings → MCP, `transport: "http"` + `url` + `headers` в конфиге.
+
+- [x] `POST` JSON-RPC на `url`, ответ — однострочный JSON **или** поток SSE.
+- [x] `Mcp-Session-Id` из ответа `initialize` переиспользуется в следующих запросах.
+- [x] Понятные ошибки: 401/403 → «нужен токен или OAuth», 404 → «проверьте URL», 421 (DNS-rebinding) →
+      текст сервера как есть.
+- [x] SSRF: адрес и редиректы проверяются `internal/netx.CheckURL`; `http` разрешён только для
+      localhost; внутренние адреса — только с `allowPrivate: true`; редирект на другой хост запрещён.
+- [ ] Заголовок `Authorization` из хранилища секретов (`internal/secrets`), а не из `settings.json`.
+- [ ] OAuth: discovery + dynamic client registration + PKCE + локальный редирект (роадмап §2a-2).
 
 - `POST` JSON-RPC на `url`, ответ может быть однострочным JSON или потоком SSE.
 - Учитывать защиту от DNS-rebinding на стороне сервера: cognee по умолчанию отвечает
