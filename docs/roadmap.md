@@ -32,17 +32,20 @@
 
 ---
 
-## Состояние на 1.1.16 и что делать дальше (точка возобновления)
+## Состояние на 1.1.17 и что делать дальше (точка возобновления)
 
 Фазы 0–2 закрыты: краткость + диагностика обрыва, MCP Streamable HTTP со статическим токеном,
 пресет Semgrep, OAuth (discovery → DCR → PKCE → локальный редирект → refresh), токены в хранилище
-секретов, кнопки «Войти»/«Выйти». Релиз 1.1.16 собран и опубликован (GitHub + home).
+секретов, кнопки «Войти»/«Выйти»; плюс в 1.1.17 — единый разбор `429` у всех провайдеров и резервный
+провайдер (`fallbackProvider`/`fallbackModel`, `Runner.switchToFallback`). Релиз 1.1.17 собран и
+опубликован (GitHub + home).
 
 ### Ближайшее, по порядку
 
 | # | Задача | Где начинать | Размер |
 |---|---|---|---|
-| 1 | Живая проверка OAuth на Suno `api.suno.com/mcp` (вход + трек из чата) | Settings → MCP → «Добавить URL-сервер»; логи `agent.log` с префиксом `mcp` | 1 час |
+| 1 | **UI-поле «Резервный провайдер / модель»** (сейчас только `settings.json` и `SaveFallbackProvider`/`SaveFallbackModel`) | `frontend/src/App.tsx` — секция Settings → Provider, рядом с выбором активного провайдера | 1–2 часа |
+| 2 | Живая проверка OAuth на Suno `api.suno.com/mcp` (вход + трек из чата) | Settings → MCP → «Добавить URL-сервер»; логи `agent.log` с префиксом `mcp` | 1 час |
 | 2 | Провайдеры **без** DCR: поле `clientId` в карточке сервера → передавать в `AuthorizeServer` | `internal/mcp/oauth.go` (`AuthorizeServer`), `internal/config/store.go` (`MCPServerSettings`), карточка в `App.tsx` | 2–3 часа |
 | 3 | Нотаризация macOS (Apple Developer ID) + подпись Windows-exe | `docs/build-and-release.md`, `docs/code-signing.md`; нужен Apple ID-аккаунт Developer Program и сертификат на Windows-ПК | внешняя зависимость |
 | 4 | diff viewer + LSP-подсказки + разнести `App.tsx` (10k строк) на хуки | `frontend/src/App.tsx`; начинать с блока MCP, его мы уже трогали | дни |
