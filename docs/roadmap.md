@@ -51,8 +51,29 @@
 | 7 | Замеры «меньше шагов до файла» / «граф быстрее grep» | нужен воспроизводимый набор задач на крупном репо | 1 день |
 | 8 | Проверка на живой Windows: пачка из 5 SSH-команд = **одна** запись 4624 | Windows-ПК + журнал Security | 5 минут |
 
-### Продолжение с другого компьютера
+### Лимиты провайдеров: что уже сделано и что осталось (1.1.16+)
 
+Сделано: любой `429` (и Z.ai `1302`) — это `*llm.RateLimitError` у всех провайдеров через
+`llm.NewRateLimitError`; разбираются `Retry-After`, `x-ratelimit-reset-*` (длительность или unix-время),
+`anthropic-ratelimit-*-reset` (RFC3339), остаток квоты и `limit_source` (OpenRouter: requests / tokens /
+credits). Короткий лимит агент пережидает, длинный — отдаёт ошибку с подсказкой.
+
+Осталось — **фолбэк на другого провайдера/модель** (сейчас прогон просто падает на длинном лимите или
+перегрузке):
+
+- [ ] Настройка: `FallbackProvider` + `FallbackModel` в `internal/config` (пусто = выключено), поле в
+      Settings → Provider; провайдер фолбэка строится тем же `newProvider` в `app.go`.
+- [ ] `agent.Runner`: поля `FallbackProvider llm.Provider` + `FallbackModel`; в `chat()` (`agent.go:764`)
+      перед возвратом `RateLimitError` с `Wait > maxRateLimitWait` (и на 5xx/перегрузке) — один переход
+      на фолбэк: `notice` в чат («провайдер X ограничил, продолжаю на Y»), `r.Provider`/`r.Model`
+      меняются, запрос повторяется один раз; второй фолбэк не делаем (защита от цикла).
+- [ ] Запрет для фолбэка: не переключаться на Local, если в запросе есть картинки или инструменты,
+      которые Local не умеет; не переключаться, если фолбэк = текущий провайдер.
+- [ ] Проверка: unit-тест в `internal/agent` с двумя fake-провайдерами (429 → фолбэк → успех);
+      ручная — OpenRouter free-tier с включённым DeepSeek как фолбэком.
+- [ ] Документация: раздел в README + заметка в `docs/exchange-protocols/README.md`.
+
+### Продолжение с другого компьютера
 ```bash
 git clone ssh://git@git.papatramp.ru:2222/PapaTramp/nc.ai.git && cd nc.ai
 cd frontend && npm install && cd ..      # зависимости фронтенда
