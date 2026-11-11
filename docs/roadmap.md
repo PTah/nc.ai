@@ -58,20 +58,21 @@
 `anthropic-ratelimit-*-reset` (RFC3339), остаток квоты и `limit_source` (OpenRouter: requests / tokens /
 credits). Короткий лимит агент пережидает, длинный — отдаёт ошибку с подсказкой.
 
-Осталось — **фолбэк на другого провайдера/модель** (сейчас прогон просто падает на длинном лимите или
-перегрузке):
+Осталось — **UI-поле** для фолбэка (сейчас настройка живёт в `settings.json` и через
+`SaveFallbackProvider` / `SaveFallbackModel`):
 
-- [ ] Настройка: `FallbackProvider` + `FallbackModel` в `internal/config` (пусто = выключено), поле в
-      Settings → Provider; провайдер фолбэка строится тем же `newProvider` в `app.go`.
-- [ ] `agent.Runner`: поля `FallbackProvider llm.Provider` + `FallbackModel`; в `chat()` (`agent.go:764`)
-      перед возвратом `RateLimitError` с `Wait > maxRateLimitWait` (и на 5xx/перегрузке) — один переход
-      на фолбэк: `notice` в чат («провайдер X ограничил, продолжаю на Y»), `r.Provider`/`r.Model`
-      меняются, запрос повторяется один раз; второй фолбэк не делаем (защита от цикла).
-- [ ] Запрет для фолбэка: не переключаться на Local, если в запросе есть картинки или инструменты,
-      которые Local не умеет; не переключаться, если фолбэк = текущий провайдер.
-- [ ] Проверка: unit-тест в `internal/agent` с двумя fake-провайдерами (429 → фолбэк → успех);
-      ручная — OpenRouter free-tier с включённым DeepSeek как фолбэком.
-- [ ] Документация: раздел в README + заметка в `docs/exchange-protocols/README.md`.
+- [x] Настройка: `FallbackProvider` + `FallbackModel` в `internal/config` (`Settings.FallbackProvider`),
+      провайдер строится тем же `buildProviderFor` в `app.go`.
+- [x] `agent.Runner`: поля `FallbackProvider/FallbackModel/FallbackID`; `switchToFallback` в `chat()` —
+      один переход на длинном лимите (`Wait > maxRateLimitWait`) или перегрузке (503/529/«overloaded»),
+      `notice` в чат, замена `Provider`/`ProviderID`/`runModel`/`req.Model`, повтор запроса.
+- [x] Защита: второй фолбэк не делаем (`fallbackUsed`); Local не берём, если в запросе есть картинки;
+      один и тот же провайдер в резерв не ставится (`app.go`).
+- [x] Тесты: `internal/agent/fallback_test.go` — суточный лимит → резерв → успех, короткий лимит без
+      смены провайдера, перегрузка, «фолбэк только один раз», отсутствие резерва.
+- [ ] UI: поле «Резервный провайдер / модель» в Settings → Provider (пока только `settings.json`).
+- [ ] Ручная проверка: OpenRouter free-tier + DeepSeek в резерве.
+- [x] Документация: README (раздел об ошибках провайдеров) + `docs/exchange-protocols/README.md`.
 
 ### Продолжение с другого компьютера
 ```bash

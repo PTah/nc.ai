@@ -255,6 +255,10 @@ export function SaveDeepSeekModel(arg1:string):Promise<void>;
 
 export function SaveEndSound(arg1:boolean):Promise<void>;
 
+export function SaveFallbackModel(arg1:string):Promise<void>;
+
+export function SaveFallbackProvider(arg1:string):Promise<void>;
+
 export function SaveGitAuth(arg1:string,arg2:string):Promise<void>;
 
 export function SaveHTTP2PingSec(arg1:number):Promise<void>;

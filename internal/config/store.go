@@ -139,6 +139,11 @@ type Settings struct {
 	// ActiveProvider selects which LLM backend is used ("deepseek" | "zai" | "openrouter" | "local").
 	ActiveProvider string `json:"activeProvider,omitempty"`
 
+	// FallbackProvider/FallbackModel — второй провайдер на случай, когда основной
+	// упёрся в длинный лимит (429) или перегружен. Пусто = фолбэка нет.
+	FallbackProvider string `json:"fallbackProvider,omitempty"`
+	FallbackModel    string `json:"fallbackModel,omitempty"`
+
 	DeepSeekAPIKey string `json:"deepseekApiKey"`
 	DeepSeekModel  string `json:"deepseekModel"`
 
@@ -806,6 +811,36 @@ func (s *Store) SetActiveProvider(provider string) error {
 // ActiveAPIKey returns the API key for the active provider.
 func (s *Store) ActiveAPIKey() string {
 	return s.APIKey(s.Provider())
+}
+
+// FallbackProvider — провайдер на случай длинного лимита у основного ("" = нет).
+func (s *Store) FallbackProvider() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return strings.TrimSpace(s.settings.FallbackProvider)
+}
+
+// FallbackModel — модель фолбэк-провайдера ("" = его модель по умолчанию).
+func (s *Store) FallbackModel() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return strings.TrimSpace(s.settings.FallbackModel)
+}
+
+// SetFallbackProvider сохраняет фолбэк-провайдера; пусто — выключает фолбэк.
+func (s *Store) SetFallbackProvider(provider string) error {
+	s.mu.Lock()
+	s.settings.FallbackProvider = strings.TrimSpace(provider)
+	s.mu.Unlock()
+	return s.Save()
+}
+
+// SetFallbackModel сохраняет модель фолбэка (пусто — модель провайдера по умолчанию).
+func (s *Store) SetFallbackModel(model string) error {
+	s.mu.Lock()
+	s.settings.FallbackModel = strings.TrimSpace(model)
+	s.mu.Unlock()
+	return s.Save()
 }
 
 func (s *Store) APIKey(provider string) string {

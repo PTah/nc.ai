@@ -2280,6 +2280,22 @@ func (a *App) ClearDeepSeekKey() error {
 	return nil
 }
 
+// SaveFallbackProvider задаёт резервного провайдера ("" — выключить фолбэк).
+func (a *App) SaveFallbackProvider(provider string) error {
+	if err := a.cfg.SetFallbackProvider(provider); err != nil {
+		return err
+	}
+	if p := strings.TrimSpace(provider); p != "" {
+		a.logAgentLine("fallback provider saved: " + p)
+	}
+	return nil
+}
+
+// SaveFallbackModel задаёт модель резервного провайдера ("" — его дефолтная).
+func (a *App) SaveFallbackModel(model string) error {
+	return a.cfg.SetFallbackModel(model)
+}
+
 func (a *App) SaveDeepSeekModel(model string) error {
 	if appmeta.DeepSeekProRetired(time.Now()) && strings.EqualFold(strings.TrimSpace(model), "deepseek-v4-pro") {
 		// Only when retirement date is set in appmeta (Pro currently remains on the API).
@@ -4857,6 +4873,16 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 		SubagentsMaxSteps:   a.cfg.SubagentsMaxSteps(),
 		SubagentsAllowWrite: a.cfg.SubagentsAllowWrite(),
 		SubagentsMaxPerRun:  a.cfg.SubagentsMaxPerRun(),
+	}
+	// Резервный провайдер: один переход, когда основной упёрся в длинный лимит
+	// или перегружен. Тот же провайдер и Local с картинками в резерв не берём.
+	if fb := strings.TrimSpace(a.cfg.FallbackProvider()); fb != "" && fb != provider {
+		if !(strings.HasPrefix(fb, "local") && hasImages) {
+			runner.FallbackProvider = a.buildProviderFor(fb, a.cfg.FallbackModel())
+			runner.FallbackModel = a.cfg.FallbackModel()
+			runner.FallbackID = fb
+			a.logAgentLine("fallback provider: " + fb)
+		}
 	}
 	if a.mcp != nil {
 		a.syncMCPFromConfig()

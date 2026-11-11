@@ -482,6 +482,14 @@ export function SaveEndSound(arg1) {
   return window['go']['main']['App']['SaveEndSound'](arg1);
 }
 
+export function SaveFallbackModel(arg1) {
+  return window['go']['main']['App']['SaveFallbackModel'](arg1);
+}
+
+export function SaveFallbackProvider(arg1) {
+  return window['go']['main']['App']['SaveFallbackProvider'](arg1);
+}
+
 export function SaveGitAuth(arg1, arg2) {
   return window['go']['main']['App']['SaveGitAuth'](arg1, arg2);
 }
