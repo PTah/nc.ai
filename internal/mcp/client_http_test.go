@@ -101,7 +101,7 @@ func TestStartHTTP_JSONTransport(t *testing.T) {
 	ts := httptest.NewServer(srv.handler())
 	defer ts.Close()
 
-	sess, err := StartHTTP(t.Context(), testHTTPConfig(ts.URL+"/mcp"))
+	sess, err := StartHTTP(t.Context(), testHTTPConfig(ts.URL+"/mcp"), nil)
 	if err != nil {
 		t.Fatalf("StartHTTP: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestStartHTTP_SSEResponse(t *testing.T) {
 	ts := httptest.NewServer(srv.handler())
 	defer ts.Close()
 
-	sess, err := StartHTTP(t.Context(), testHTTPConfig(ts.URL))
+	sess, err := StartHTTP(t.Context(), testHTTPConfig(ts.URL), nil)
 	if err != nil {
 		t.Fatalf("StartHTTP over SSE: %v", err)
 	}
@@ -158,12 +158,12 @@ func TestStartHTTP_UnauthorizedMentionsAuth(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	_, err := StartHTTP(t.Context(), testHTTPConfig(ts.URL))
+	_, err := StartHTTP(t.Context(), testHTTPConfig(ts.URL), nil)
 	if err == nil {
 		t.Fatal("ожидалась ошибка авторизации")
 	}
-	if !strings.Contains(err.Error(), "требует авторизации") {
-		t.Fatalf("в ошибке нет подсказки про токен: %v", err)
+	if !strings.Contains(err.Error(), "войдите заново") && !strings.Contains(err.Error(), "требует входа") {
+		t.Fatalf("в ошибке нет подсказки про вход: %v", err)
 	}
 }
 
@@ -182,7 +182,7 @@ func TestStartHTTP_RespectsTimeout(t *testing.T) {
 	cfg.TimeoutSec = 1 // но минимум для bootstrap — 30 с, поэтому проверяем отмену контекста
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	if _, err := StartHTTP(ctx, cfg); err == nil {
+	if _, err := StartHTTP(ctx, cfg, nil); err == nil {
 		t.Fatal("ожидалась ошибка по таймауту контекста")
 	}
 }

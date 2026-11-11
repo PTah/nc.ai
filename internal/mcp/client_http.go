@@ -38,6 +38,10 @@ type httpSession struct {
 	closed atomic.Bool
 	dead   atomic.Bool
 
+	// src/creds — OAuth: токен берём из секретов и обновляем по refresh_token.
+	src   CredentialSource
+	creds Credentials
+
 	logMu sync.Mutex
 	logs  []string
 
@@ -49,7 +53,7 @@ const httpMaxLogs = 200
 
 // StartHTTP проверяет адрес, делает initialize + tools/list и возвращает живую
 // сессию. Конфиг должен быть нормализован (Normalize вызывается здесь же).
-func StartHTTP(ctx context.Context, cfg ServerConfig) (*httpSession, error) {
+func StartHTTP(ctx context.Context, cfg ServerConfig, src CredentialSource) (*httpSession, error) {
 	cfg.Normalize()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -57,6 +61,7 @@ func StartHTTP(ctx context.Context, cfg ServerConfig) (*httpSession, error) {
 	s := &httpSession{
 		cfg: cfg,
 		url: cfg.URL,
+		src: src,
 		client: &http.Client{
 			Timeout: 0, // таймауты — по контексту запроса
 			// Редирект на другой хост увёл бы токен к чужому серверу.
@@ -80,6 +85,10 @@ func StartHTTP(ctx context.Context, cfg ServerConfig) (*httpSession, error) {
 	}
 	initCtx, cancel := context.WithTimeout(ctx, boot)
 	defer cancel()
+	if err := s.prepareAuth(initCtx); err != nil {
+		s.Close()
+		return nil, err
+	}
 	if err := s.initialize(initCtx); err != nil {
 		s.Close()
 		return nil, err
@@ -92,6 +101,62 @@ func StartHTTP(ctx context.Context, cfg ServerConfig) (*httpSession, error) {
 	}
 	s.logf("started url=%s tools=%d", s.url, len(s.tools))
 	return s, nil
+}
+
+// prepareAuth подхватывает сохранённый OAuth-токен и обновляет его, если истёк.
+func (s *httpSession) prepareAuth(ctx context.Context) error {
+	if s.src == nil || s.hasStaticAuth() {
+		return nil
+	}
+	if c, ok := s.src.LoadMCPOAuth(s.cfg.ID); ok {
+		s.creds = c
+	}
+	if s.creds.AccessToken == "" {
+		return nil // вход не выполнялся: сервер может быть анонимным
+	}
+	if !s.creds.Expired() {
+		return nil
+	}
+	refreshed, err := RefreshCredentials(ctx, s.cfg.ID, s.creds)
+	if err != nil {
+		// Не валим сессию: если сервер пускает по старому токену — работаем,
+		// иначе 401 даст понятную ошибку «нужен вход».
+		s.logf("oauth refresh failed: %v", err)
+		return nil
+	}
+	s.creds = refreshed
+	if err := s.src.SaveMCPOAuth(s.cfg.ID, refreshed); err != nil {
+		s.logf("oauth save failed: %v", err)
+	}
+	s.logf("oauth token refreshed")
+	return nil
+}
+
+func (s *httpSession) hasStaticAuth() bool {
+	for k := range s.cfg.Headers {
+		if strings.EqualFold(k, "Authorization") {
+			return true
+		}
+	}
+	return false
+}
+
+// refreshLocked обновляет токен по refresh_token (вызывается под mu).
+func (s *httpSession) refreshLocked(ctx context.Context) bool {
+	if s.src == nil || s.creds.RefreshToken == "" {
+		return false
+	}
+	refreshed, err := RefreshCredentials(ctx, s.cfg.ID, s.creds)
+	if err != nil {
+		s.logf("oauth refresh failed: %v", err)
+		return false
+	}
+	s.creds = refreshed
+	if err := s.src.SaveMCPOAuth(s.cfg.ID, refreshed); err != nil {
+		s.logf("oauth save failed: %v", err)
+	}
+	s.logf("oauth token refreshed on 401")
+	return true
 }
 
 func (s *httpSession) initialize(ctx context.Context) error {
@@ -209,12 +274,25 @@ func (s *httpSession) request(ctx context.Context, method string, params any) (j
 	if err != nil {
 		return nil, err
 	}
+	// 401 при живом refresh_token — это истёкший access: обновляем и повторяем
+	// ровно один раз, чтобы не зациклиться на сервере, который всегда 401.
+	if resp.StatusCode == http.StatusUnauthorized && s.refreshLocked(ctx) {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		resp, err = s.post(ctx, body)
+		if err != nil {
+			return nil, err
+		}
+	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, fmt.Errorf("сервер требует авторизации (HTTP %d) — нужен токен в заголовках "+
-			"или вход через OAuth (пока не поддерживается)", resp.StatusCode)
+		if s.creds.AccessToken == "" && !s.hasStaticAuth() {
+			return nil, fmt.Errorf("сервер требует входа (HTTP %d): нажмите «Войти» в Settings → MCP "+
+				"или задайте токен в заголовках", resp.StatusCode)
+		}
+		return nil, fmt.Errorf("сервер отклонил токен (HTTP %d) — войдите заново в Settings → MCP", resp.StatusCode)
 	case http.StatusNotFound:
 		return nil, fmt.Errorf("эндпоинт не найден (HTTP 404) — проверьте URL %s", s.url)
 	case http.StatusAccepted:
@@ -274,6 +352,13 @@ func (s *httpSession) post(ctx context.Context, body []byte) (*http.Response, er
 	}
 	if s.sessionID != "" {
 		req.Header.Set("Mcp-Session-Id", s.sessionID)
+	}
+	if !s.hasStaticAuth() && s.creds.AccessToken != "" {
+		typ := s.creds.TokenType
+		if strings.TrimSpace(typ) == "" {
+			typ = "Bearer"
+		}
+		req.Header.Set("Authorization", typ+" "+s.creds.AccessToken)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {

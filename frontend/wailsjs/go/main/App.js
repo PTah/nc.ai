@@ -266,6 +266,14 @@ export function LocalBuildHash() {
   return window['go']['main']['App']['LocalBuildHash']();
 }
 
+export function MCPAuthStatus(arg1) {
+  return window['go']['main']['App']['MCPAuthStatus'](arg1);
+}
+
+export function MCPLogoutOAuth(arg1) {
+  return window['go']['main']['App']['MCPLogoutOAuth'](arg1);
+}
+
 export function MCPPresets() {
   return window['go']['main']['App']['MCPPresets']();
 }
@@ -652,6 +660,10 @@ export function SetSessionModel(arg1, arg2) {
 
 export function SetSessionProvider(arg1, arg2) {
   return window['go']['main']['App']['SetSessionProvider'](arg1, arg2);
+}
+
+export function StartMCPLogin(arg1) {
+  return window['go']['main']['App']['StartMCPLogin'](arg1);
 }
 
 export function StartMCPServer(arg1) {

@@ -1860,6 +1860,51 @@ func (s *Store) SetUpdateMirrorToken(token string) error {
 	return err
 }
 
+// mcpOAuthSecretPrefix — ключ секрета на каждый MCP-сервер с OAuth:
+// "mcp.oauth.<id>". Значение — JSON с access/refresh токенами.
+const mcpOAuthSecretPrefix = "mcp.oauth."
+
+// MCPOAuthSecret возвращает сохранённый JSON OAuth-токенов сервера (пусто — нет).
+func (s *Store) MCPOAuthSecret(serverID string) string {
+	key := mcpOAuthSecretPrefix + serverID
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.keys[key]; ok {
+		return v
+	}
+	if err := s.ensureSecretsLocked(); err != nil {
+		return ""
+	}
+	v, err := s.sec.Get(key)
+	if err != nil {
+		return ""
+	}
+	s.keys[key] = v
+	return v
+}
+
+// SetMCPOAuthSecret сохраняет JSON OAuth-токенов сервера (пусто — удалить).
+func (s *Store) SetMCPOAuthSecret(serverID, value string) error {
+	key := mcpOAuthSecretPrefix + serverID
+	s.mu.Lock()
+	if err := s.ensureSecretsLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	var err error
+	if value == "" {
+		err = s.sec.Delete(key)
+		delete(s.keys, key)
+	} else {
+		err = s.sec.Set(key, value)
+		if err == nil {
+			s.keys[key] = value
+		}
+	}
+	s.mu.Unlock()
+	return err
+}
+
 func (s *Store) SetWindowGeometry(width, height, x, y int, maximised bool) error {
 	s.mu.Lock()
 	// While maximised, keep the last normal size/position for restore after restart.

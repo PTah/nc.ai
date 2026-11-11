@@ -223,6 +223,7 @@ func (a *App) startup(ctx context.Context) {
 	a.tools.Chats = a.chats
 	a.tools.Shell = shell.ResolveShell(a.cfg.Get().Shell)
 	a.mcp = mcp.NewManager()
+	a.mcp.SetCredentialSource(mcpCredentialSource{cfg: a.cfg})
 	a.mcp.OnEvent = func(msg string) { a.logAgentLine("mcp " + msg) }
 	a.syncMCPFromConfig()
 	// Включённые MCP-серверы поднимаем сразу, а не на первом прогоне: к первому
@@ -922,6 +923,92 @@ func cfgMCPFromMCP(c mcp.ServerConfig) config.MCPServerSettings {
 		URL: c.URL, Headers: c.Headers, AllowPrivate: c.AllowPrivate,
 		TimeoutSec: c.TimeoutSec, EnabledTools: c.EnabledTools,
 	}
+}
+
+// mcpCredentialSource — адаптер хранилища секретов (keychain / Credential
+// Manager) для OAuth-токенов MCP. В settings.json токены не попадают.
+type mcpCredentialSource struct{ cfg *config.Store }
+
+func (s mcpCredentialSource) LoadMCPOAuth(id string) (mcp.Credentials, bool) {
+	raw := strings.TrimSpace(s.cfg.MCPOAuthSecret(id))
+	if raw == "" {
+		return mcp.Credentials{}, false
+	}
+	var c mcp.Credentials
+	if err := json.Unmarshal([]byte(raw), &c); err != nil || c.AccessToken == "" {
+		return mcp.Credentials{}, false
+	}
+	return c, true
+}
+
+func (s mcpCredentialSource) SaveMCPOAuth(id string, c mcp.Credentials) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return s.cfg.SetMCPOAuthSecret(id, string(raw))
+}
+
+func (s mcpCredentialSource) ClearMCPOAuth(id string) error {
+	return s.cfg.SetMCPOAuthSecret(id, "")
+}
+
+// StartMCPLogin проводит OAuth-вход для hosted MCP-сервера: открывает браузер,
+// ждёт редирект на локальный порт, сохраняет токен в секреты и перезапускает
+// сервер. Возвращает человекочитаемый статус для UI.
+func (a *App) StartMCPLogin(serverID string) (string, error) {
+	cfg, ok := a.mcpConfig(serverID)
+	if !ok {
+		return "", fmt.Errorf("MCP-сервер %q не найден", serverID)
+	}
+	if strings.EqualFold(cfg.Transport, "stdio") {
+		return "", fmt.Errorf("MCP-сервер %q локальный (stdio) — вход по OAuth ему не нужен", serverID)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	if _, err := mcp.AuthorizeServer(ctx, cfg, mcpCredentialSource{cfg: a.cfg}, mcp.AuthOptions{
+		OpenURL: func(u string) error {
+			if a.ctx == nil {
+				return fmt.Errorf("окно приложения ещё не готово")
+			}
+			runtime.BrowserOpenURL(a.ctx, u)
+			return nil
+		},
+	}); err != nil {
+		a.logAgentLine("mcp oauth: " + err.Error())
+		return "", err
+	}
+	restartCtx, cancelStart := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancelStart()
+	if _, err := a.mcp.Start(restartCtx, serverID); err != nil {
+		return "токен сохранён, но сервер не поднялся", nil
+	}
+	return "подключено", nil
+}
+
+// MCPAuthStatus сообщает, есть ли для сервера сохранённый OAuth-токен.
+func (a *App) MCPAuthStatus(serverID string) bool {
+	raw := strings.TrimSpace(a.cfg.MCPOAuthSecret(serverID))
+	return raw != ""
+}
+
+// MCPLogoutOAuth удаляет сохранённый токен сервера (выход).
+func (a *App) MCPLogoutOAuth(serverID string) error {
+	if err := a.cfg.SetMCPOAuthSecret(serverID, ""); err != nil {
+		return err
+	}
+	a.mcp.Stop(serverID)
+	return nil
+}
+
+// mcpConfig находит конфиг сервера по id в менеджере (там уже нормализованные).
+func (a *App) mcpConfig(serverID string) (mcp.ServerConfig, bool) {
+	for _, c := range a.mcp.Configs() {
+		if c.ID == serverID {
+			return c, true
+		}
+	}
+	return mcp.ServerConfig{}, false
 }
 
 // GetMCPServers returns configured MCP servers (settings).

@@ -134,6 +134,8 @@ import {
   SaveSubagentsAllowWrite,
   SaveSubagentsMaxPerRun,
   SaveMCPServers,
+  StartMCPLogin,
+  MCPLogoutOAuth,
   MCPStatuses,
   MCPPresets,
   ApplyMCPPreset,
@@ -2347,6 +2349,8 @@ export default function App() {
   const [mcpServers, setMcpServers] = useState<Array<Record<string, any>>>([])
   // Адрес для добавления hosted-сервера (transport=http) в Settings → MCP.
   const [mcpNewUrl, setMcpNewUrl] = useState('')
+  // Итог OAuth-входа: id сервера → сообщение (ошибка или «подключено»).
+  const [mcpAuthMsg, setMcpAuthMsg] = useState<Record<string, string>>({})
   const [mcpStatuses, setMcpStatuses] = useState<Array<Record<string, any>>>([])
   const [mcpPresets, setMcpPresets] = useState<Array<Record<string, any>>>([])
   // ✓ у пресета: сервер установлен и реально работает (state=running), иначе ↓.
@@ -8647,6 +8651,39 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                         {st.error ? ` · ${st.error}` : ''}
                       </span>
                     </label>
+                    {String(srv.transport || '') === 'http' && (
+                      <div style={{display: 'flex', gap: 6, alignItems: 'center', margin: '0.3rem 0'}}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const id = String(srv.id)
+                            setMcpAuthMsg((m) => ({ ...m, [id]: 'открываю браузер…' }))
+                            void StartMCPLogin(id)
+                              .then((res) => {
+                                setMcpAuthMsg((m) => ({ ...m, [id]: res }))
+                                return MCPStatuses().then((v) => setMcpStatuses(asList(v))).catch(() => undefined)
+                              })
+                              .catch((e) => setMcpAuthMsg((m) => ({ ...m, [id]: String(e?.message || e) })))
+                          }}
+                        >
+                          Войти
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const id = String(srv.id)
+                            void MCPLogoutOAuth(id)
+                              .then(() => setMcpAuthMsg((m) => ({ ...m, [id]: 'вышли из сервера' })))
+                              .catch((e) => setMcpAuthMsg((m) => ({ ...m, [id]: String(e?.message || e) })))
+                          }}
+                        >
+                          Выйти
+                        </button>
+                        {mcpAuthMsg[String(srv.id)] ? (
+                          <span className="nc-help" style={{margin: 0}}>{mcpAuthMsg[String(srv.id)]}</span>
+                        ) : null}
+                      </div>
+                    )}
                     <p className="nc-help" style={{margin: '0.2rem 0'}}>
                       {String(srv.transport || '') === 'http' ? (
                         <code>{String(srv.url || '')}</code>

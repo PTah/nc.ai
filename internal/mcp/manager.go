@@ -31,6 +31,7 @@ type Manager struct {
 	mu       sync.Mutex
 	configs  []ServerConfig
 	sessions map[string]liveSession // id → live (stdio-процесс или HTTP-эндпоинт)
+	creds    CredentialSource       // OAuth-токены hosted-серверов (nil = только статические заголовки)
 	states   map[string]string      // id → state text
 	errors   map[string]string
 	// lifetime is the base context for MCP child processes. It must NOT be a
@@ -75,6 +76,14 @@ func NewManager() *Manager {
 		lifetime:       ctx,
 		lifetimeCancel: cancel,
 	}
+}
+
+// SetCredentialSource задаёт хранилище OAuth-токенов для hosted-серверов.
+// Вызывается один раз при старте приложения, до первого Start.
+func (m *Manager) SetCredentialSource(src CredentialSource) {
+	m.mu.Lock()
+	m.creds = src
+	m.mu.Unlock()
 }
 
 // SetConfigs replaces the config list (does not auto-start).
@@ -192,7 +201,7 @@ func (m *Manager) Start(ctx context.Context, id string) (Status, error) {
 	)
 	switch cfg.Transport {
 	case "http":
-		sess, err = StartHTTP(m.lifetime, cfg)
+		sess, err = StartHTTP(m.lifetime, cfg, m.creds)
 	default:
 		sess, err = StartStdio(m.lifetime, cfg)
 	}

@@ -32,6 +32,48 @@
 
 ---
 
+## Состояние на 1.1.16 и что делать дальше (точка возобновления)
+
+Фазы 0–2 закрыты: краткость + диагностика обрыва, MCP Streamable HTTP со статическим токеном,
+пресет Semgrep, OAuth (discovery → DCR → PKCE → локальный редирект → refresh), токены в хранилище
+секретов, кнопки «Войти»/«Выйти». Релиз 1.1.16 собран и опубликован (GitHub + home).
+
+### Ближайшее, по порядку
+
+| # | Задача | Где начинать | Размер |
+|---|---|---|---|
+| 1 | Живая проверка OAuth на Suno `api.suno.com/mcp` (вход + трек из чата) | Settings → MCP → «Добавить URL-сервер»; логи `agent.log` с префиксом `mcp` | 1 час |
+| 2 | Провайдеры **без** DCR: поле `clientId` в карточке сервера → передавать в `AuthorizeServer` | `internal/mcp/oauth.go` (`AuthorizeServer`), `internal/config/store.go` (`MCPServerSettings`), карточка в `App.tsx` | 2–3 часа |
+| 3 | Нотаризация macOS (Apple Developer ID) + подпись Windows-exe | `docs/build-and-release.md`, `docs/code-signing.md`; нужен Apple ID-аккаунт Developer Program и сертификат на Windows-ПК | внешняя зависимость |
+| 4 | diff viewer + LSP-подсказки + разнести `App.tsx` (10k строк) на хуки | `frontend/src/App.tsx`; начинать с блока MCP, его мы уже трогали | дни |
+| 5 | Anthropic `signature`: сохранять и возвращать thinking-блок | `internal/llm/providers/anthropic/adapter.go` (`signature` читается, но не отправляется), история в `chatstore` | 3–4 часа |
+| 6 | Подагенты параллельно (если есть слоты у сервера) | `internal/agent/subrun.go` (`RunSubagent`), `agent.go` (цикл tool call) | 1 день |
+| 7 | Замеры «меньше шагов до файла» / «граф быстрее grep» | нужен воспроизводимый набор задач на крупном репо | 1 день |
+| 8 | Проверка на живой Windows: пачка из 5 SSH-команд = **одна** запись 4624 | Windows-ПК + журнал Security | 5 минут |
+
+### Продолжение с другого компьютера
+
+```bash
+git clone ssh://git@git.papatramp.ru:2222/PapaTramp/nc.ai.git && cd nc.ai
+cd frontend && npm install && cd ..      # зависимости фронтенда
+go build ./... && go test ./...          # проверка, что среда живая
+wails dev                                # разработка (Windows/macOS)
+./build.sh --no-restart                  # macOS-сборка; Windows: .\build.ps1
+```
+
+Что **не** переезжает в git и заводится на новой машине:
+
+- `.cursor/` (правила, `*-ops.mdc`) — в `.gitignore`; на новом ПК берётся из `~/CursorRules` + `init-cursor`.
+- Секреты: Gitea API (`~/CursorRules/local/*.conf`), ключи провайдеров (UI → настройки → keychain),
+  OAuth-токены MCP (`mcp.oauth.<id>`) — заводятся заново.
+- Локальные ops-скрипты (`scripts/publish-home-release.sh`, `scripts/restart-app-when-idle.sh`,
+  `scripts/make-signing-cert.sh`) живут только в рабочей копии/ветке `home-ops`.
+
+Проверка после клона: `go test ./...` зелёный, `wails doctor` без ошибок, тег `v1.1.16` на месте
+(`git tag --list 'v1.1.*' | tail -3`).
+
+---
+
 ## Экономия токенов / больше выхлопа (очередь после разбора Habr)
 
 Цель: меньше денег на *успешно завершённую* задачу (не на один дешёвый ответ). Источники идей:
@@ -194,16 +236,16 @@ MVP `task` уже есть. Усиление по статье про патте
       `allowPrivate`.
 - [x] Транспорт: `text/event-stream` для ответов, заголовок `Mcp-Session-Id` переиспользуется,
       таймауты по `timeoutSec`; ошибки 401/403/404/421 объясняются текстом, а не «сервер сломан».
-- [ ] OAuth: discovery (`/.well-known/oauth-authorization-server`), dynamic client registration,
-      PKCE, локальный редирект-порт + `open` в браузер, `refresh` по истечении.
-- [ ] Секреты: токен в `internal/secrets` (keychain / `%AppData%`), не в `settings.json`; в чат и
-      логи не печатать.
-- [ ] UI: карточка «URL-сервер» в Settings → Агент и MCP, кнопка «Войти», статусы
-      «нужен вход» / «подключён» / «ошибка».
-- [ ] Проверка: mock HTTP-сервер в `internal/mcp/testdata` (unit) + живой Suno `api.suno.com/mcp`
-      (создание трека из чата).
-- [ ] Без этого пункта недоступны все hosted-серверы — только локальные stdio; это самый крупный
-      внешний блокер интеграций.
+- [x] OAuth: discovery (RFC 9728 → RFC 8414/OIDC), dynamic client registration, PKCE S256, локальный
+      редирект на `127.0.0.1`, обмен кода на токен, `refresh` по истечении и по 401
+      (`internal/mcp/oauth.go`: `AuthorizeServer`, `RefreshCredentials`).
+- [x] Секреты: токен в `internal/secrets` под ключом `mcp.oauth.<id>`, в `settings.json` его нет;
+      JSON с access/refresh пишется только в хранилище.
+- [x] UI: карточка «Добавить URL-сервер», кнопки «Войти» / «Выйти», сообщение об ошибке входа в карточке.
+- [x] Проверка (unit): `internal/mcp/oauth_test.go` — discovery + DCR + PKCE + state-mismatch + refresh,
+      полный цикл «вход → сессия с токеном → tools/list».
+- [ ] Проверка (живая): Suno `api.suno.com/mcp` — вход и создание трека из чата (нужен аккаунт Suno).
+- [ ] Провайдеры без динамической регистрации клиента: ручное поле `clientId` в карточке сервера.
 
 #### 2b. Структурный контекст репозитория — после MVP клиента — **пресеты в 0.8.5.0**
 
