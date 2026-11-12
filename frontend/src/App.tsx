@@ -22,6 +22,7 @@
 // Edited by nc.ai 1.1.15 on new-admin-pc 2026-11-11 10:49:01
 // Edited by nc.ai 1.1.15 on macbook 2026-11-11 21:30:10
 // Edited by nc.ai 1.1.17 on new-admin-pc 2026-11-12 09:49:52
+// Edited by nc.ai 1.2.5 on macbook 2026-11-12 20:30:12
 import {FormEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
@@ -141,6 +142,9 @@ import {
   RestoreItemsFromHistory,
   LogUIError,
   SaveMCPServers,
+  GetGitConfig,
+  SaveGitBaseURL,
+  SaveGitToken,
   StartMCPLogin,
   MCPLogoutOAuth,
   MCPStatuses,
@@ -2336,6 +2340,9 @@ export default function App() {
   const [mcpNewUrl, setMcpNewUrl] = useState('')
   // Итог OAuth-входа: id сервера → сообщение (ошибка или «подключено»).
   const [mcpAuthMsg, setMcpAuthMsg] = useState<Record<string, string>>({})
+  // Git-хостинги для тула create_project (адреса Gitea и токены).
+  const [gitCfg, setGitCfg] = useState<Record<string, any>>({})
+  const [gitMsg, setGitMsg] = useState('')
   const [mcpStatuses, setMcpStatuses] = useState<Array<Record<string, any>>>([])
   const [mcpPresets, setMcpPresets] = useState<Array<Record<string, any>>>([])
   // ✓ у пресета: сервер установлен и реально работает (state=running), иначе ↓.
@@ -8755,8 +8762,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
             </div>
             <div className="nc-mcp-add" style={{display: 'flex', gap: 6, margin: '0.4rem 0'}}>
               <input
-                value={mcpNewUrl}
-                onChange={(e) => setMcpNewUrl(e.target.value)}
+                value={mcpNewUrl}                onChange={(e) => setMcpNewUrl(e.target.value)}
                 placeholder="https://api.example.com/mcp"
                 style={{flex: 1}}
               />
@@ -8786,6 +8792,83 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               URL-сервер — hosted MCP (Streamable HTTP). Только https, кроме localhost; токен
               авторизации пока задаётся вручную в настройках сервера. Интерактивный вход (OAuth) — следующий шаг.
             </p>
+            <h4 style={{margin: '0.9rem 0 0.3rem'}}>Git-хостинги (для создания репозиториев агентом)</h4>
+            <p className="nc-help" style={{marginTop: 0}}>
+              Агент создаёт новый репозиторий по фразе «создай репо … и выложи на …». Токены лежат в
+              системном хранилище секретов, не в настройках. Для GitHub API —{' '}
+              <code>api.github.com</code>, для Gitea — адрес сервера (например{' '}
+              <code>https://git.example.com</code>).
+            </p>
+            {([
+              ['gitea-home', 'Домашний Gitea', 'giteaHomeUrl', 'giteaHomeHasToken'],
+              ['gitea-kalinamall', 'Gitea kalinamall', 'giteaKalinamallUrl', 'giteaKalinamallHasToken'],
+            ] as Array<[string, string, string, string]>).map(([kind, label, urlKey, hasKey]) => (
+              <div key={kind} style={{display: 'flex', gap: 6, margin: '0.3rem 0', alignItems: 'center'}}>
+                <span className="nc-help" style={{width: 150, margin: 0}}>{label}</span>
+                <input
+                  defaultValue={String(gitCfg[urlKey] || '')}
+                  placeholder="https://git.example.com"
+                  style={{flex: 1}}
+                  onBlur={(e) => {
+                    const url = e.target.value.trim()
+                    void SaveGitBaseURL(kind, url)
+                      .then(() => setGitMsg(`${label}: адрес сохранён`))
+                      .catch((err) => setGitMsg(String(err?.message || err)))
+                  }}
+                />
+                <input
+                  type="password"
+                  placeholder={gitCfg[hasKey] ? 'токен задан (введите новый)' : 'токен'}
+                  style={{flex: 1}}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return
+                    const token = (e.target as HTMLInputElement).value.trim()
+                    if (!token) return
+                    void SaveGitToken(kind, token)
+                      .then(() => {
+                        setGitMsg(`${label}: токен сохранён`)
+                        setGitCfg((c) => ({ ...c, [hasKey]: true }))
+                        ;(e.target as HTMLInputElement).value = ''
+                      })
+                      .catch((err) => setGitMsg(String(err?.message || err)))
+                  }}
+                  title="Enter — сохранить"
+                />
+              </div>
+            ))}
+            <div style={{display: 'flex', gap: 6, margin: '0.3rem 0', alignItems: 'center'}}>
+              <span className="nc-help" style={{width: 150, margin: 0}}>GitHub</span>
+              <input
+                type="password"
+                placeholder={gitCfg.githubHasToken ? 'токен задан (введите новый)' : 'personal access token'}
+                style={{flex: 1}}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  const token = (e.target as HTMLInputElement).value.trim()
+                  if (!token) return
+                  void SaveGitToken('github', token)
+                    .then(() => {
+                      setGitMsg('GitHub: токен сохранён')
+                      setGitCfg((c) => ({ ...c, githubHasToken: true }))
+                      ;(e.target as HTMLInputElement).value = ''
+                    })
+                    .catch((err) => setGitMsg(String(err?.message || err)))
+                }}
+                title="Enter — сохранить"
+              />
+            </div>
+            <div style={{display: 'flex', gap: 6, alignItems: 'center', margin: '0.3rem 0'}}>
+              <button
+                type="button"
+                onClick={() => {
+                  void GetGitConfig().then((v) => setGitCfg((v as any) || {})).catch(() => undefined)
+                  setGitMsg('настройки перечитаны')
+                }}
+              >
+                Перечитать
+              </button>
+              {gitMsg ? <span className="nc-help" style={{margin: 0}}>{gitMsg}</span> : null}
+            </div>
             {mcpServers.length === 0 ? (
               <p className="nc-help">Серверов пока нет — добавьте пресет выше.</p>
             ) : (

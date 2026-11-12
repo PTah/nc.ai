@@ -93,6 +93,8 @@ export function GetDeepSeekPeakInfo(arg1:string):Promise<costing.PeakInfo>;
 
 export function GetEndSound():Promise<string>;
 
+export function GetGitConfig():Promise<Record<string, any>>;
+
 export function GetKimiBalance():Promise<kimi.AccountBalance>;
 
 export function GetMCPServers():Promise<Array<config.MCPServerSettings>>;
@@ -264,6 +266,10 @@ export function SaveFallbackModel(arg1:string):Promise<void>;
 export function SaveFallbackProvider(arg1:string):Promise<void>;
 
 export function SaveGitAuth(arg1:string,arg2:string):Promise<void>;
+
+export function SaveGitBaseURL(arg1:string,arg2:string):Promise<void>;
+
+export function SaveGitToken(arg1:string,arg2:string):Promise<void>;
 
 export function SaveHTTP2PingSec(arg1:number):Promise<void>;
 

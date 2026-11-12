@@ -158,6 +158,10 @@ export function GetEndSound() {
   return window['go']['main']['App']['GetEndSound']();
 }
 
+export function GetGitConfig() {
+  return window['go']['main']['App']['GetGitConfig']();
+}
+
 export function GetKimiBalance() {
   return window['go']['main']['App']['GetKimiBalance']();
 }
@@ -500,6 +504,14 @@ export function SaveFallbackProvider(arg1) {
 
 export function SaveGitAuth(arg1, arg2) {
   return window['go']['main']['App']['SaveGitAuth'](arg1, arg2);
+}
+
+export function SaveGitBaseURL(arg1, arg2) {
+  return window['go']['main']['App']['SaveGitBaseURL'](arg1, arg2);
+}
+
+export function SaveGitToken(arg1, arg2) {
+  return window['go']['main']['App']['SaveGitToken'](arg1, arg2);
 }
 
 export function SaveHTTP2PingSec(arg1) {

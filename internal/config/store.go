@@ -2,6 +2,7 @@
 // Edited by nc.ai 0.8.9.0 on new-admin-pc 2026-10-19 16:20:35
 // Edited by nc.ai 1.1.15 on macbook 2026-11-11 21:30:05
 // Edited by nc.ai 1.1.17 on new-admin-pc 2026-11-12 09:48:38
+// Edited by nc.ai 1.2.5 on macbook 2026-11-12 20:28:47
 package config
 
 import (
@@ -147,6 +148,12 @@ type Settings struct {
 	// упёрся в длинный лимит (429) или перегружен. Пусто = фолбэка нет.
 	FallbackProvider string `json:"fallbackProvider,omitempty"`
 	FallbackModel    string `json:"fallbackModel,omitempty"`
+
+	// GiteaHomeURL/GiteaKalinamallURL — база API домашнего и рабочего Gitea для
+	// создания новых репозиториев (например https://git.example.com). Токены
+	// лежат не здесь, а в системном хранилище секретов.
+	GiteaHomeURL       string `json:"giteaHomeUrl,omitempty"`
+	GiteaKalinamallURL string `json:"giteaKalinamallUrl,omitempty"`
 
 	DeepSeekAPIKey string `json:"deepseekApiKey"`
 	DeepSeekModel  string `json:"deepseekModel"`
@@ -1928,6 +1935,102 @@ func (s *Store) SetUpdateMirrorToken(token string) error {
 // mcpOAuthSecretPrefix — ключ секрета на каждый MCP-сервер с OAuth:
 // "mcp.oauth.<id>". Значение — JSON с access/refresh токенами.
 const mcpOAuthSecretPrefix = "mcp.oauth."
+
+// Git-токены для создания новых репозиториев: ключи секретов по хостингу.
+const (
+	gitTokenGiteaHome       = "git-token-gitea-home"
+	gitTokenGiteaKalinamall = "git-token-gitea-kalinamall"
+	gitTokenGitHub          = "git-token-github"
+)
+
+// gitTokenKey сопоставляет хостинг и ключ секрета.
+func gitTokenKey(kind string) (string, error) {
+	switch kind {
+	case "gitea-home":
+		return gitTokenGiteaHome, nil
+	case "gitea-kalinamall":
+		return gitTokenGiteaKalinamall, nil
+	case "github":
+		return gitTokenGitHub, nil
+	}
+	return "", fmt.Errorf("неизвестный хостинг %q", kind)
+}
+
+// GitBaseURL — базовый адрес API хостинга (для GitHub пусто: он зашит в клиенте).
+func (s *Store) GitBaseURL(kind string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	switch kind {
+	case "gitea-home":
+		return strings.TrimSpace(s.settings.GiteaHomeURL)
+	case "gitea-kalinamall":
+		return strings.TrimSpace(s.settings.GiteaKalinamallURL)
+	}
+	return ""
+}
+
+// SetGitBaseURL сохраняет базовый адрес Gitea ("" — очистить).
+func (s *Store) SetGitBaseURL(kind, url string) error {
+	s.mu.Lock()
+	switch kind {
+	case "gitea-home":
+		s.settings.GiteaHomeURL = strings.TrimSpace(url)
+	case "gitea-kalinamall":
+		s.settings.GiteaKalinamallURL = strings.TrimSpace(url)
+	default:
+		s.mu.Unlock()
+		return fmt.Errorf("адрес задаётся только для Gitea, получено %q", kind)
+	}
+	s.mu.Unlock()
+	return s.Save()
+}
+
+// GitToken читает токен хостинга из системного хранилища секретов.
+func (s *Store) GitToken(kind string) string {
+	key, err := gitTokenKey(kind)
+	if err != nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.keys[key]; ok {
+		return v
+	}
+	if err := s.ensureSecretsLocked(); err != nil {
+		return ""
+	}
+	v, err := s.sec.Get(key)
+	if err != nil {
+		return ""
+	}
+	s.keys[key] = v
+	return v
+}
+
+// SetGitToken сохраняет токен хостинга ("" — удалить).
+func (s *Store) SetGitToken(kind, token string) error {
+	key, err := gitTokenKey(kind)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if err := s.ensureSecretsLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	var serr error
+	if strings.TrimSpace(token) == "" {
+		serr = s.sec.Delete(key)
+		delete(s.keys, key)
+	} else {
+		serr = s.sec.Set(key, strings.TrimSpace(token))
+		if serr == nil {
+			s.keys[key] = strings.TrimSpace(token)
+		}
+	}
+	s.mu.Unlock()
+	return serr
+}
 
 // MCPOAuthSecret возвращает сохранённый JSON OAuth-токенов сервера (пусто — нет).
 func (s *Store) MCPOAuthSecret(serverID string) string {

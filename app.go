@@ -41,6 +41,7 @@ import (
 	"notcursor.ai/app/internal/costing"
 	"notcursor.ai/app/internal/dockicon"
 	"notcursor.ai/app/internal/fsx"
+	"notcursor.ai/app/internal/gitrepo"
 	"notcursor.ai/app/internal/gitx"
 	"notcursor.ai/app/internal/llm"
 	"notcursor.ai/app/internal/llm/providers/anthropic"
@@ -226,6 +227,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.tools = tools.NewRegistry(a.ws, a.sshDir)
 	a.tools.SwitchProject = a.resolveProjectSwitch
+	a.tools.CreateProject = a.createProjectForAgent
 	a.tools.Chats = a.chats
 	a.tools.Shell = shell.ResolveShell(a.cfg.Get().Shell)
 	a.mcp = mcp.NewManager()
@@ -3693,6 +3695,125 @@ func (a *App) resolveProjectSwitch(ctx context.Context, name, handoff string) (s
 		"__switch_project__": map[string]any{"path": target, "handoff": handoff},
 	})
 	return string(payload), nil
+}
+
+// SaveGitBaseURL задаёт базовый адрес Gitea для создания репозиториев.
+func (a *App) SaveGitBaseURL(kind, url string) error {
+	return a.cfg.SetGitBaseURL(kind, url)
+}
+
+// SaveGitToken сохраняет токен хостинга в системном хранилище секретов.
+// Пустая строка — удалить токен.
+func (a *App) SaveGitToken(kind, token string) error {
+	return a.cfg.SetGitToken(kind, token)
+}
+
+// GetGitConfig отдаёт настройки хостингов для Settings → Git (токены — только
+// флагом «есть», сами значения в UI и логи не уходят).
+func (a *App) GetGitConfig() map[string]any {
+	return map[string]any{
+		"giteaHomeUrl":            a.cfg.GitBaseURL("gitea-home"),
+		"giteaKalinamallUrl":      a.cfg.GitBaseURL("gitea-kalinamall"),
+		"giteaHomeHasToken":       a.cfg.GitToken("gitea-home") != "",
+		"giteaKalinamallHasToken": a.cfg.GitToken("gitea-kalinamall") != "",
+		"githubHasToken":          a.cfg.GitToken("github") != "",
+	}
+}
+
+// createProjectForAgent — тул create_project: папка → git init с первым коммитом
+// → пустой репозиторий на Gitea/GitHub → push → проект в дашборде. Возвращает
+// маркер switch_project, чтобы прогон переехал в новый проект.
+//
+// Ошибка хостинга не отменяет локальную часть: проект уже создан и открыт, а в
+// ответе будет сказано, что именно не получилось (нет токена, нет прав, занято
+// имя) — так пользователь не теряет работу из-за сети.
+func (a *App) createProjectForAgent(ctx context.Context, args tools.CreateProjectArgs) (string, error) {
+	name := strings.TrimSpace(args.Name)
+	if name == "" {
+		return "", fmt.Errorf("name is required")
+	}
+	if strings.ContainsAny(name, `/\:*?"<>| `) {
+		return "", fmt.Errorf("имя проекта %q содержит недопустимые символы: пробелы и / \\ : * ? \" < > |", name)
+	}
+	parent := strings.TrimSpace(args.Dir)
+	if parent == "" {
+		parent = a.projectDialogDir()
+	}
+	p, err := a.ws.NewFolder(parent, name)
+	if err != nil {
+		return "", err
+	}
+	if absParent, err := filepath.Abs(parent); err == nil {
+		_ = a.cfg.SetLastProjectParent(absParent)
+	}
+
+	notes := []string{}
+	if _, err := a.tools.Git.InitRepo(p.Path, name, args.Description); err != nil {
+		return "", fmt.Errorf("репозиторий создан в %s, но git init не удался: %w", p.Path, err)
+	}
+	notes = append(notes, "локальный репозиторий создан, первый коммит сделан")
+
+	remoteURL := ""
+	kind, kindErr := gitrepo.ParseKind(args.Remote)
+	if kindErr != nil {
+		notes = append(notes, kindErr.Error()+"; выкладку пропустил")
+	}
+	if kindErr == nil && kind != gitrepo.KindNone {
+		client := gitrepo.NewClient()
+		res, err := client.Create(ctx, gitrepo.Request{
+			Kind:        kind,
+			BaseURL:     a.cfg.GitBaseURL(string(kind)),
+			Token:       a.cfg.GitToken(string(kind)),
+			Owner:       args.Owner,
+			Name:        name,
+			Description: args.Description,
+			Private:     args.Private,
+		})
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("репозиторий на %s не создан: %v; проект остался локальным", kind, err))
+		} else {
+			remoteURL = strings.TrimSpace(res.SSHURL)
+			if remoteURL == "" {
+				remoteURL = strings.TrimSpace(res.CloneURL)
+			}
+			notes = append(notes, fmt.Sprintf("репозиторий %s создан на %s", name, kind))
+			if page := strings.TrimSpace(res.HTMLURL); page != "" {
+				notes = append(notes, "страница: "+page)
+			}
+		}
+	}
+
+	if remoteURL != "" {
+		if err := a.tools.Git.AddRemote(p.Path, "origin", remoteURL); err != nil {
+			notes = append(notes, "remote не добавлен: "+err.Error())
+		} else if out, err := a.tools.Git.PushIn(p.Path, "origin", "master"); err != nil {
+			notes = append(notes, "push не прошёл: "+firstLine(out+"; "+err.Error()))
+		} else {
+			notes = append(notes, "ветка master запушена в origin")
+		}
+	}
+
+	a.logAgentLine("create_project: " + p.Path + " → " + strings.Join(notes, "; "))
+	handoff := fmt.Sprintf("Проект %s создан (%s). Дальше работаем в нём: %s.",
+		name, p.Path, strings.Join(notes, "; "))
+	payload, _ := json.Marshal(map[string]any{
+		"__switch_project__": map[string]any{"path": p.Path, "handoff": handoff},
+		"summary":            handoff,
+		"repoUrl":            remoteURL,
+	})
+	return string(payload), nil
+}
+
+// firstLine обрезает длинный вывод git до одной строки для сообщений.
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len([]rune(s)) > 200 {
+		s = string([]rune(s)[:200])
+	}
+	return s
 }
 
 func (a *App) ListProjects() []workspace.Project {
