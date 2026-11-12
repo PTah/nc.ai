@@ -93,8 +93,6 @@ export function GetDeepSeekPeakInfo(arg1:string):Promise<costing.PeakInfo>;
 
 export function GetEndSound():Promise<string>;
 
-export function GetGitConfig():Promise<Record<string, any>>;
-
 export function GetKimiBalance():Promise<kimi.AccountBalance>;
 
 export function GetMCPServers():Promise<Array<config.MCPServerSettings>>;
@@ -110,6 +108,8 @@ export function GetUsageStats():Promise<main.UsageStats>;
 export function GetWelcome(arg1:string):Promise<main.WelcomeInfo>;
 
 export function GetZaiBalance():Promise<zai.AccountBalance>;
+
+export function GitHosts():Promise<Array<Record<string, any>>>;
 
 export function InstallMCPPreset(arg1:string):Promise<mcp.InstallResult>;
 
@@ -267,9 +267,9 @@ export function SaveFallbackProvider(arg1:string):Promise<void>;
 
 export function SaveGitAuth(arg1:string,arg2:string):Promise<void>;
 
-export function SaveGitBaseURL(arg1:string,arg2:string):Promise<void>;
+export function SaveGitHosts(arg1:Array<config.GitHost>):Promise<void>;
 
-export function SaveGitToken(arg1:string,arg2:string):Promise<void>;
+export function SaveGitTokenFor(arg1:string,arg2:string):Promise<void>;
 
 export function SaveHTTP2PingSec(arg1:number):Promise<void>;
 

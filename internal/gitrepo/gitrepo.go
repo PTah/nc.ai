@@ -60,6 +60,70 @@ type Result struct {
 	FullName string `json:"full_name"`
 }
 
+// Host — хостинг из настроек (без токена): по нему строим адреса репозитория.
+// Токен нужен только для создания по API; сами push идут обычным git на машине
+// (SSH-ключи / credential helper), поэтому «заводить входы» в приложении не надо.
+type Host struct {
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	BaseURL      string `json:"baseUrl,omitempty"`
+	SSHBase      string `json:"sshBase,omitempty"`
+	Owner        string `json:"owner,omitempty"`
+	PushToCreate bool   `json:"pushToCreate,omitempty"`
+}
+
+// KindOf приводит тип хостинга к Kind.
+func (h Host) KindOf() Kind {
+	if strings.EqualFold(h.Kind, "github") {
+		return KindGitHub
+	}
+	return KindGiteaHome // gitea (адрес берётся из BaseURL)
+}
+
+// OwnerOr — владелец по умолчанию, если в запросе не задан.
+func (h Host) OwnerOr(owner string) string {
+	if o := strings.TrimSpace(owner); o != "" {
+		return o
+	}
+	return strings.TrimSpace(h.Owner)
+}
+
+// RepoURLs строит адреса нового репозитория: ssh (предпочтительно — работает по
+// уже настроенным ключам) и https.
+func (h Host) RepoURLs(owner, name string) (sshURL, httpsURL string) {
+	owner = h.OwnerOr(owner)
+	name = strings.TrimSpace(name)
+	if owner == "" || name == "" {
+		return "", ""
+	}
+	if h.KindOf() == KindGitHub {
+		return "git@github.com:" + owner + "/" + name + ".git",
+			"https://github.com/" + owner + "/" + name + ".git"
+	}
+	if base := strings.TrimRight(strings.TrimSpace(h.BaseURL), "/"); base != "" {
+		httpsURL = base + "/" + owner + "/" + name + ".git"
+	}
+	if ssh := strings.TrimSpace(h.SSHBase); ssh != "" {
+		if strings.HasPrefix(ssh, "ssh://") {
+			sshURL = strings.TrimRight(ssh, "/") + "/" + owner + "/" + name + ".git"
+		} else {
+			user := "git"
+			hostPart := ssh
+			if i := strings.Index(hostPart, "@"); i >= 0 {
+				user = hostPart[:i]
+				hostPart = hostPart[i+1:]
+			}
+			// С портом scp-форма не работает — нужен ssh://host:port/путь.
+			if strings.Contains(hostPart, ":") {
+				sshURL = "ssh://" + user + "@" + strings.TrimRight(hostPart, ":") + "/" + owner + "/" + name + ".git"
+			} else {
+				sshURL = user + "@" + hostPart + ":" + owner + "/" + name + ".git"
+			}
+		}
+	}
+	return sshURL, httpsURL
+}
+
 // Client создаёт репозитории по HTTP API.
 type Client struct {
 	HTTP *http.Client
@@ -89,10 +153,11 @@ func (c *Client) Create(ctx context.Context, req Request) (Result, error) {
 	return Result{}, fmt.Errorf("неизвестный хостинг %q", req.Kind)
 }
 
+// createGitea создаёт репозиторий на Gitea. BaseURL — адрес сервера.
 func (c *Client) createGitea(ctx context.Context, req Request) (Result, error) {
 	base := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
 	if base == "" {
-		return Result{}, fmt.Errorf("не задан адрес Gitea для %s — укажите его в настройках (Settings → Git)", req.Kind)
+		return Result{}, fmt.Errorf("не задан адрес Gitea-сервера (поле baseUrl у хостинга)")
 	}
 	path := base + "/api/v1/user/repos"
 	if owner := strings.TrimSpace(req.Owner); owner != "" {

@@ -149,11 +149,10 @@ type Settings struct {
 	FallbackProvider string `json:"fallbackProvider,omitempty"`
 	FallbackModel    string `json:"fallbackModel,omitempty"`
 
-	// GiteaHomeURL/GiteaKalinamallURL — база API домашнего и рабочего Gitea для
-	// создания новых репозиториев (например https://git.example.com). Токены
-	// лежат не здесь, а в системном хранилище секретов.
-	GiteaHomeURL       string `json:"giteaHomeUrl,omitempty"`
-	GiteaKalinamallURL string `json:"giteaKalinamallUrl,omitempty"`
+	// GitHosts — список хостингов для нового репозитория: имя (Home, kalinamall,
+	// github), тип, адреса и владелец. Имя хостинга агент указывает в
+	// create_project, поэтому «пуш в Home» однозначен.
+	GitHosts []GitHost `json:"gitHosts,omitempty"`
 
 	DeepSeekAPIKey string `json:"deepseekApiKey"`
 	DeepSeekModel  string `json:"deepseekModel"`
@@ -1936,59 +1935,79 @@ func (s *Store) SetUpdateMirrorToken(token string) error {
 // "mcp.oauth.<id>". Значение — JSON с access/refresh токенами.
 const mcpOAuthSecretPrefix = "mcp.oauth."
 
-// Git-токены для создания новых репозиториев: ключи секретов по хостингу.
-const (
-	gitTokenGiteaHome       = "git-token-gitea-home"
-	gitTokenGiteaKalinamall = "git-token-gitea-kalinamall"
-	gitTokenGitHub          = "git-token-github"
-)
-
-// gitTokenKey сопоставляет хостинг и ключ секрета.
-func gitTokenKey(kind string) (string, error) {
-	switch kind {
-	case "gitea-home":
-		return gitTokenGiteaHome, nil
-	case "gitea-kalinamall":
-		return gitTokenGiteaKalinamall, nil
-	case "github":
-		return gitTokenGitHub, nil
-	}
-	return "", fmt.Errorf("неизвестный хостинг %q", kind)
+// GitHost — один хостинг git: имя для человека («Home»), тип (gitea/github),
+// адреса и владелец по умолчанию. Токен сюда не пишется — он в секретах под
+// ключом "git-token-<имя>", и нужен только для создания репозитория по API;
+// сами push/commit идут через обычный git на машине (SSH-ключи, credential
+// helper) и токена не требуют.
+type GitHost struct {
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`              // gitea | github
+	BaseURL      string `json:"baseUrl,omitempty"` // https://git.example.com
+	SSHBase      string `json:"sshBase,omitempty"` // git@git.example.com:2222 или ssh://git@host:2222
+	Owner        string `json:"owner,omitempty"`   // владелец/организация по умолчанию
+	PushToCreate bool   `json:"pushToCreate,omitempty"`
+	Default      bool   `json:"default,omitempty"` // куда выкладывать, если не сказано
 }
 
-// GitBaseURL — базовый адрес API хостинга (для GitHub пусто: он зашит в клиенте).
-func (s *Store) GitBaseURL(kind string) string {
+// GitHostsList возвращает копию списка хостингов.
+func (s *Store) GitHostsList() []GitHost {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	switch kind {
-	case "gitea-home":
-		return strings.TrimSpace(s.settings.GiteaHomeURL)
-	case "gitea-kalinamall":
-		return strings.TrimSpace(s.settings.GiteaKalinamallURL)
-	}
-	return ""
+	out := make([]GitHost, len(s.settings.GitHosts))
+	copy(out, s.settings.GitHosts)
+	return out
 }
 
-// SetGitBaseURL сохраняет базовый адрес Gitea ("" — очистить).
-func (s *Store) SetGitBaseURL(kind, url string) error {
-	s.mu.Lock()
-	switch kind {
-	case "gitea-home":
-		s.settings.GiteaHomeURL = strings.TrimSpace(url)
-	case "gitea-kalinamall":
-		s.settings.GiteaKalinamallURL = strings.TrimSpace(url)
-	default:
-		s.mu.Unlock()
-		return fmt.Errorf("адрес задаётся только для Gitea, получено %q", kind)
+// SetGitHosts сохраняет список хостингов (имена приводятся к trim).
+func (s *Store) SetGitHosts(hosts []GitHost) error {
+	clean := make([]GitHost, 0, len(hosts))
+	for _, h := range hosts {
+		h.Name = strings.TrimSpace(h.Name)
+		h.Kind = strings.ToLower(strings.TrimSpace(h.Kind))
+		h.BaseURL = strings.TrimRight(strings.TrimSpace(h.BaseURL), "/")
+		h.SSHBase = strings.TrimSpace(h.SSHBase)
+		h.Owner = strings.TrimSpace(h.Owner)
+		if h.Name == "" || h.Kind == "" {
+			continue
+		}
+		clean = append(clean, h)
 	}
+	s.mu.Lock()
+	s.settings.GitHosts = clean
 	s.mu.Unlock()
 	return s.Save()
 }
 
-// GitToken читает токен хостинга из системного хранилища секретов.
-func (s *Store) GitToken(kind string) string {
-	key, err := gitTokenKey(kind)
-	if err != nil {
+// GitHostByName ищет хостинг по имени (регистр не важен).
+func (s *Store) GitHostByName(name string) (GitHost, bool) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, h := range s.GitHostsList() {
+		if strings.ToLower(h.Name) == name {
+			return h, true
+		}
+	}
+	return GitHost{}, false
+}
+
+// DefaultGitHost — хостинг с флагом default; если флага нет, берём первый.
+func (s *Store) DefaultGitHost() (GitHost, bool) {
+	hosts := s.GitHostsList()
+	for _, h := range hosts {
+		if h.Default {
+			return h, true
+		}
+	}
+	if len(hosts) > 0 {
+		return hosts[0], true
+	}
+	return GitHost{}, false
+}
+
+// GitTokenFor читает токен хостинга из системного хранилища секретов.
+func (s *Store) GitTokenFor(host string) string {
+	key := "git-token-" + strings.ToLower(strings.TrimSpace(host))
+	if key == "git-token-" {
 		return ""
 	}
 	s.mu.Lock()
@@ -2007,12 +2026,13 @@ func (s *Store) GitToken(kind string) string {
 	return v
 }
 
-// SetGitToken сохраняет токен хостинга ("" — удалить).
-func (s *Store) SetGitToken(kind, token string) error {
-	key, err := gitTokenKey(kind)
-	if err != nil {
-		return err
+// SetGitTokenFor сохраняет токен хостинга ("" — удалить).
+func (s *Store) SetGitTokenFor(host, token string) error {
+	name := strings.ToLower(strings.TrimSpace(host))
+	if name == "" {
+		return fmt.Errorf("пустое имя хостинга")
 	}
+	key := "git-token-" + name
 	s.mu.Lock()
 	if err := s.ensureSecretsLocked(); err != nil {
 		s.mu.Unlock()

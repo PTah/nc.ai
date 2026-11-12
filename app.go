@@ -3697,27 +3697,38 @@ func (a *App) resolveProjectSwitch(ctx context.Context, name, handoff string) (s
 	return string(payload), nil
 }
 
-// SaveGitBaseURL задаёт базовый адрес Gitea для создания репозиториев.
-func (a *App) SaveGitBaseURL(kind, url string) error {
-	return a.cfg.SetGitBaseURL(kind, url)
-}
-
-// SaveGitToken сохраняет токен хостинга в системном хранилище секретов.
-// Пустая строка — удалить токен.
-func (a *App) SaveGitToken(kind, token string) error {
-	return a.cfg.SetGitToken(kind, token)
-}
-
-// GetGitConfig отдаёт настройки хостингов для Settings → Git (токены — только
-// флагом «есть», сами значения в UI и логи не уходят).
-func (a *App) GetGitConfig() map[string]any {
-	return map[string]any{
-		"giteaHomeUrl":            a.cfg.GitBaseURL("gitea-home"),
-		"giteaKalinamallUrl":      a.cfg.GitBaseURL("gitea-kalinamall"),
-		"giteaHomeHasToken":       a.cfg.GitToken("gitea-home") != "",
-		"giteaKalinamallHasToken": a.cfg.GitToken("gitea-kalinamall") != "",
-		"githubHasToken":          a.cfg.GitToken("github") != "",
+// GitHosts отдаёт список хостингов для настроек, с флагом наличия токена
+// (сами токены в UI и логи не уходят).
+func (a *App) GitHosts() []map[string]any {
+	out := []map[string]any{}
+	for _, h := range a.cfg.GitHostsList() {
+		out = append(out, map[string]any{
+			"name":         h.Name,
+			"kind":         h.Kind,
+			"baseUrl":      h.BaseURL,
+			"sshBase":      h.SSHBase,
+			"owner":        h.Owner,
+			"pushToCreate": h.PushToCreate,
+			"default":      h.Default,
+			"hasToken":     a.cfg.GitTokenFor(h.Name) != "",
+		})
 	}
+	return out
+}
+
+// SaveGitHosts сохраняет список хостингов (имя, тип, адреса, владелец).
+func (a *App) SaveGitHosts(hosts []config.GitHost) error {
+	if err := a.cfg.SetGitHosts(hosts); err != nil {
+		return err
+	}
+	a.logAgentLine(fmt.Sprintf("git hosts saved: %d", len(hosts)))
+	return nil
+}
+
+// SaveGitTokenFor сохраняет токен хостинга (нужен только для создания репозитория
+// по API; push идут через обычный git на машине).
+func (a *App) SaveGitTokenFor(host, token string) error {
+	return a.cfg.SetGitTokenFor(host, token)
 }
 
 // createProjectForAgent — тул create_project: папка → git init с первым коммитом
@@ -3754,31 +3765,74 @@ func (a *App) createProjectForAgent(ctx context.Context, args tools.CreateProjec
 	notes = append(notes, "локальный репозиторий создан, первый коммит сделан")
 
 	remoteURL := ""
-	kind, kindErr := gitrepo.ParseKind(args.Remote)
-	if kindErr != nil {
-		notes = append(notes, kindErr.Error()+"; выкладку пропустил")
-	}
-	if kindErr == nil && kind != gitrepo.KindNone {
-		client := gitrepo.NewClient()
-		res, err := client.Create(ctx, gitrepo.Request{
-			Kind:        kind,
-			BaseURL:     a.cfg.GitBaseURL(string(kind)),
-			Token:       a.cfg.GitToken(string(kind)),
-			Owner:       args.Owner,
-			Name:        name,
-			Description: args.Description,
-			Private:     args.Private,
-		})
-		if err != nil {
-			notes = append(notes, fmt.Sprintf("репозиторий на %s не создан: %v; проект остался локальным", kind, err))
+	// Хостинг ищем по имени из настроек («Home», «kalinamall», «github»). Если не
+	// указан — берём помеченный default.
+	hostName := strings.TrimSpace(args.Remote)
+	host, hostOK := gitrepo.Host{}, false
+	if hostName != "" && !strings.EqualFold(hostName, "none") && !strings.EqualFold(hostName, "local") {
+		if h, ok := a.cfg.GitHostByName(hostName); ok {
+			host = hostFromConfig(h)
+			hostOK = true
+		} else if h, ok := a.cfg.DefaultGitHost(); ok {
+			host = hostFromConfig(h)
+			hostOK = true
+			notes = append(notes, fmt.Sprintf("хостинг %q не найден — взял по умолчанию (%s)", hostName, host.Name))
 		} else {
-			remoteURL = strings.TrimSpace(res.SSHURL)
-			if remoteURL == "" {
-				remoteURL = strings.TrimSpace(res.CloneURL)
+			notes = append(notes, fmt.Sprintf("хостинг %q не найден в настройках; проект остался локальным", hostName))
+		}
+	} else if hostName == "" {
+		if h, ok := a.cfg.DefaultGitHost(); ok {
+			host = hostFromConfig(h)
+			hostOK = true
+		}
+	}
+	if hostOK {
+		owner := host.OwnerOr(args.Owner)
+		token := a.cfg.GitTokenFor(host.Name)
+		sshURL, httpsURL := host.RepoURLs(owner, name)
+		created := false
+		if token != "" {
+			res, err := gitrepo.NewClient().Create(ctx, gitrepo.Request{
+				Kind:        host.KindOf(),
+				BaseURL:     host.BaseURL,
+				Token:       token,
+				Owner:       owner,
+				Name:        name,
+				Description: args.Description,
+				Private:     args.Private,
+			})
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("репозиторий на %s не создан: %v", host.Name, err))
+			} else {
+				created = true
+				if s := strings.TrimSpace(res.SSHURL); s != "" {
+					sshURL = s
+				}
+				if c := strings.TrimSpace(res.CloneURL); c != "" {
+					httpsURL = c
+				}
+				if page := strings.TrimSpace(res.HTMLURL); page != "" {
+					notes = append(notes, "страница: "+page)
+				}
 			}
-			notes = append(notes, fmt.Sprintf("репозиторий %s создан на %s", name, kind))
-			if page := strings.TrimSpace(res.HTMLURL); page != "" {
-				notes = append(notes, "страница: "+page)
+		} else if host.PushToCreate {
+			// Gitea умеет создавать репозиторий первым push-ем: токен не нужен,
+			// работает по уже настроенным на машине ключам.
+			created = true
+			notes = append(notes, "хостинг без токена — репозиторий создаю первым push-ем")
+		} else {
+			notes = append(notes, fmt.Sprintf("у хостинга %s нет токена и не включено создание push-ем — "+
+				"репозиторий не создан, проект остался локальным", host.Name))
+		}
+		if created {
+			remoteURL = sshURL
+			if remoteURL == "" {
+				remoteURL = httpsURL
+			}
+			if remoteURL == "" {
+				notes = append(notes, "не удалось собрать адрес репозитория (проверьте baseUrl/sshBase хостинга)")
+			} else {
+				notes = append(notes, fmt.Sprintf("origin → %s", remoteURL))
 			}
 		}
 	}
@@ -3802,6 +3856,18 @@ func (a *App) createProjectForAgent(ctx context.Context, args tools.CreateProjec
 		"repoUrl":            remoteURL,
 	})
 	return string(payload), nil
+}
+
+// hostFromConfig превращает настройку хостинга в gitrepo.Host.
+func hostFromConfig(h config.GitHost) gitrepo.Host {
+	return gitrepo.Host{
+		Name:         h.Name,
+		Kind:         h.Kind,
+		BaseURL:      h.BaseURL,
+		SSHBase:      h.SSHBase,
+		Owner:        h.Owner,
+		PushToCreate: h.PushToCreate,
+	}
 }
 
 // firstLine обрезает длинный вывод git до одной строки для сообщений.
