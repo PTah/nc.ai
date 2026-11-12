@@ -2078,11 +2078,19 @@ func (a *App) GetProviderNews(force bool) (providernews.Payload, error) {
 	}
 	fresh, rerr := providernews.Refresh(context.Background(), prev)
 	if rerr != nil {
+		a.logAgentLine("news refresh failed: " + rerr.Error())
 		return payload, rerr
+	}
+	// Сбой отдельного источника не валит обновление (лента просто остаётся
+	// прежней), но в логе это должно быть видно: иначе «не ответили: …» в UI
+	// ничем не подтвердить.
+	for _, se := range fresh.Errors {
+		a.logAgentLine(fmt.Sprintf("news source %s failed: %s", se.Provider, se.Message))
 	}
 	analyzed, notice := a.analyzeNewsItems(&fresh)
 	out := providernews.PayloadOf(fresh, time.Now())
 	if notice != "" {
+		a.logAgentLine("news analysis notice: " + notice)
 		out.AnalysisNotice = notice
 	} else if analyzed > 0 {
 		out.AnalysisNotice = fmt.Sprintf("ИИ-анализ готов: %d записей", analyzed)
