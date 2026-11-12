@@ -10,6 +10,7 @@
 // Edited by nc.ai 1.1.15 on new-admin-pc 2026-11-11 10:48:51
 // Edited by nc.ai 1.1.15 on macbook 2026-11-11 21:30:05
 // Edited by nc.ai 1.1.17 on new-admin-pc 2026-11-12 09:48:50
+// Edited by nc.ai 1.2.4 on macbook 2026-11-12 20:10:09
 package main
 
 import (
@@ -98,6 +99,10 @@ type App struct {
 	updMu   sync.Mutex
 	updInfo update.Info
 	updAt   time.Time
+	// updateSeenMu/lastUpdateVersion — чтобы фоновая перепроверка не показывала
+	// одну и ту же плашку об обновлении каждые полчаса.
+	updateSeenMu      sync.Mutex
+	lastUpdateVersion string
 	// priceNoticeSeen remembers the last failure notice per provider: a flaky
 	// price endpoint should not repeat the same line in the chat.
 	priceNoticeMu   sync.Mutex
@@ -308,6 +313,7 @@ func (a *App) backgroundLoop() {
 	a.backgroundRepoCheck()
 	lastNews := time.Now()
 	lastRepos := time.Now()
+	lastUpdate := time.Now()
 	ticker := time.NewTicker(30 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -315,6 +321,13 @@ func (a *App) backgroundLoop() {
 		case <-a.ctx.Done():
 			return
 		case now := <-ticker.C:
+			// Перепроверка обновлений: локальное зеркало может быть недоступно
+			// минуту-другую (VPN, Wi-Fi), и без повтора приложение остаётся на
+			// GitHub до перезапуска.
+			if now.Sub(lastUpdate) >= 30*time.Minute {
+				lastUpdate = now
+				a.checkUpdateAndNotify()
+			}
 			if now.Sub(lastNews) >= 8*time.Hour {
 				lastNews = now
 				a.backgroundNewsRefresh()
@@ -464,9 +477,28 @@ func (a *App) autoCheckUpdate() {
 	case <-a.ctx.Done():
 		return
 	}
-	if info := a.checkUpdate(); info.Available {
-		runtime.EventsEmit(a.ctx, "update:available", info)
+	a.checkUpdateAndNotify()
+}
+
+// checkUpdateAndNotify проверяет обновления и трогает UI только если появилась
+// версия, о которой мы ещё не сообщали: фоновую перепроверку (раз в 30 минут)
+// иначе пришлось бы показывать одной и той же плашкой.
+//
+// Сам перепровод нужен из-за локального зеркала: разовый обрыв маршрута до
+// домашнего Gitea раньше оставлял приложение «на GitHub» до перезапуска.
+func (a *App) checkUpdateAndNotify() {
+	info := a.checkUpdate()
+	if !info.Available {
+		return
 	}
+	a.updateSeenMu.Lock()
+	seen := a.lastUpdateVersion
+	a.lastUpdateVersion = info.Latest
+	a.updateSeenMu.Unlock()
+	if seen == info.Latest {
+		return
+	}
+	runtime.EventsEmit(a.ctx, "update:available", info)
 }
 
 // checkUpdate сверяет текущую версию с последним релизом: сначала со своего
