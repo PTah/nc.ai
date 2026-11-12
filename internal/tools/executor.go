@@ -64,7 +64,7 @@ type Registry struct {
 type CreateProjectArgs struct {
 	Name        string
 	Dir         string
-	Remote      string // github | gitea-home | gitea-kalinamall | none
+	Remote      string // имя хостинга из настроек (Home, work, github) или none
 	Owner       string
 	Description string
 	Private     bool
@@ -1103,12 +1103,12 @@ func allToolSpecs() []llm.ToolSpec {
 			},
 			"required": []string{"project"},
 		}),
-		fn("create_project", "Создать новый проект «под ключ»: папка, git init с первым коммитом, пустой репозиторий на git-хостинге из настроек (если указан remote), push и проект в дашборде; затем прогон переезжает в новый проект. Используй, когда пользователь просит «создай репо/проект и выложи на Home/kalinamall/github».", map[string]any{
+		fn("create_project", "Создать новый проект «под ключ»: папка, git init с первым коммитом, пустой репозиторий на git-хостинге из настроек (если указан remote), push и проект в дашборде; затем прогон переезжает в новый проект. Используй, когда пользователь просит «создай репо/проект и выложи на Home / на гитхаб / на work».", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"name":        map[string]any{"type": "string", "description": "Имя проекта и репозитория (латиницей, без пробелов)"},
 				"dir":         map[string]any{"type": "string", "description": "Каталог, где создать папку проекта (пусто — как в диалоге «новый проект»)"},
-				"remote":      map[string]any{"type": "string", "description": "Имя хостинга из настроек (например Home, kalinamall, github). Пусто — хостинг по умолчанию; none — только локальный репозиторий"},
+				"remote":      map[string]any{"type": "string", "description": "Имя хостинга из настроек (например Home, work, github). Пусто — хостинг по умолчанию; none — только локальный репозиторий"},
 				"owner":       map[string]any{"type": "string", "description": "Владелец/организация на хостинге (пусто — личный аккаунт токена)"},
 				"description": map[string]any{"type": "string", "description": "Описание репозитория (идёт в README и в API хостинга)"},
 				"private":     map[string]any{"type": "boolean", "description": "Приватный репозиторий (по умолчанию true)"},

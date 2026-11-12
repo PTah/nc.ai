@@ -8801,7 +8801,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               Коммиты и пуши идут обычным git на машине — SSH-ключи и credential helper уже настроены,
               дублировать входы не нужно. Токен нужен только чтобы <em>создать</em> репозиторий по API;
               если у хостинга включено «создавать push-ем» (Gitea), токен не нужен вовсе.
-              Имя хостинга агент указывает в команде: «выложи на Home» / «на kalinamall» / «на github».
+              Имя хостинга агент указывает в команде: «Выложи на Home / на гитхаб / на work».
             </p>
             {gitHosts.map((h, idx) => (
               <div key={String(h.name || idx)} style={{border: '1px solid var(--nc-border, #3333)', borderRadius: 6, padding: '0.4rem 0.5rem', margin: '0.35rem 0'}}>
