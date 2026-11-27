@@ -70,6 +70,34 @@ var (
 	flagAssignRe = regexp.MustCompile(`(?i)((?:--?|/)(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|login|username|user))(\s+|[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s;&|(){}]{2,})`)
 )
 
+var (
+	// ipv4Re — IP-адрес на строке: сильный признак, что рядом стоит «логин/пароль»,
+	// а не путь вида docs/TZ.md.
+	ipv4Re = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b`)
+	// credLineTriggerRe — явные слова про доступы на строке.
+	credLineTriggerRe = regexp.MustCompile(`(?i)доступ\pL*|логин\pL*|парол\pL*|креды|credentials?|passw(?:or)?d`)
+	// uiCredRe — «UI логин/пароль» из веб-панели.
+	uiCredRe = regexp.MustCompile(`(?i)\bUI\s+[\x60'"]?([^\s/\x60'"]{3,})[\x60'"]?\s*/\s*[\x60'"]?([^\s,;()/\x60'"]{3,})`)
+	// credPairRe — «логин/пароль»: логин начинается с буквы, пароль — 3+ символа.
+	// Применяем только на «кредитных» строках (IP или явный триггер), чтобы не
+	// резать обычные пути.
+	credPairRe = regexp.MustCompile(`[\x60'"]?\b([A-Za-z][A-Za-z0-9_.\-]{2,})[\x60'"]?\s*/\s*[\x60'"]?([^\s,;:()/\x60'"]{3,})`)
+	// fileExtRe — пароль не оканчивается на расширение файла (docs/TZ.md).
+	fileExtRe = regexp.MustCompile(`(?i)\.(md|go|ts|tsx|js|jsx|json|yml|yaml|txt|png|jpe?g|gif|svg|css|scss|html?|sh|bash|py|exe|zip|tar|gz|log|conf|cfg|toml|ini|xml|csv|pdf|db|sql|lock)$`)
+)
+
+// stopCredValue — слова, которые не являются ни логином, ни паролем: типовые
+// логины (Admin) и техно-слова, похожие на пару «a/b».
+var stopCredValue = map[string]bool{
+	"admin": true, "user": true, "root": true, "guest": true, "test": true,
+	"demo": true, "operator": true, "readonly": true, "login": true, "username": true,
+	"docs": true, "src": true, "app": true, "bin": true, "etc": true, "tmp": true,
+	"var": true, "usr": true, "home": true, "config": true, "main": true, "master": true,
+	"http": true, "https": true, "www": true, "ftp": true, "file": true, "files": true,
+	"path": true, "name": true, "true": true, "false": true, "null": true, "none": true,
+	"status": true, "running": true, "exited": true, "created": true,
+}
+
 // minSecretLen — минимальная длина значения, которое запоминаем из сообщения
 // пользователя (короче — это уже не пароль, а «да/нет/ок»).
 const minSecretLen = 4
@@ -124,16 +152,22 @@ func Secrets(s string) []string {
 	}
 	var out []string
 	add := func(v string) {
-		v = strings.Trim(strings.TrimSpace(v), trimValue)
-		if len([]rune(v)) < minSecretLen || cyrillicRe.MatchString(v) {
-			return
-		}
-		for _, have := range out {
-			if have == v {
+		appendOut := func(p string) {
+			p = strings.Trim(strings.TrimSpace(p), trimValue)
+			if len([]rune(p)) < minSecretLen || cyrillicRe.MatchString(p) {
 				return
 			}
+			for _, have := range out {
+				if have == p {
+					return
+				}
+			}
+			out = append(out, p)
 		}
-		out = append(out, v)
+		appendOut(v)
+		for _, p := range splitCredParts(v) {
+			appendOut(p)
+		}
 	}
 	for _, re := range []*regexp.Regexp{jsonKeyRe, flagAssignRe} {
 		for _, m := range re.FindAllStringSubmatch(s, -1) {
@@ -178,7 +212,187 @@ func Secrets(s string) []string {
 			taken++
 		}
 	}
+	// Свободные формы вроде «service → user/pass (ip)» и «UI user/pass»:
+	// строки с IP или явным словом про доступы.
+	for _, line := range strings.Split(s, "\n") {
+		for _, v := range credLineParts(line) {
+			add(v)
+		}
+	}
 	return out
+}
+
+// splitCredParts разбивает значение на части по разделителям пар «логин/пароль»
+// и pipe-полей: «login/pass» → [«login», «pass»]. Так агент,
+// повторивший значение в другом виде (с бэктиками, стрелками, пробелами),
+// всё равно будет замаскирован по частям.
+func splitCredParts(v string) []string {
+	return strings.FieldsFunc(v, func(r rune) bool {
+		switch r {
+		case '/', '|', '→':
+			return true
+		}
+		return false
+	})
+}
+
+// stopPipeWords — слова, которые не запоминаем из pipe-строк: это обычные
+// колонки статусов, а не креды. Снижает ложные маски в выводе команд.
+var stopPipeWords = map[string]bool{
+	"status": true, "running": true, "exited": true, "created": true, "restarting": true,
+	"name": true, "names": true, "id": true, "ids": true, "type": true,
+	"value": true, "true": true, "false": true, "null": true, "none": true,
+	"active": true, "ready": true, "done": true, "ok": true, "yes": true,
+	"no": true, "on": true, "off": true, "up": true, "down": true,
+}
+
+// looksLikeFile reports whether s ends with a file extension — такой «пароль»
+// (docs/TZ.md) секретом не является.
+func looksLikeFile(s string) bool {
+	s = strings.TrimRight(strings.TrimSpace(s), trimValue)
+	return fileExtRe.MatchString(s)
+}
+
+// rememberableLogin решает, стоит ли прятать логин. Типовые (Admin/user) и
+// короткие обычные слова (deploy) не трогаем; личные логины — длинные или с
+// цифрой/символом — прячем.
+func rememberableLogin(s string) bool {
+	if stopCredValue[strings.ToLower(s)] || cyrillicRe.MatchString(s) {
+		return false
+	}
+	if len([]rune(s)) < minSecretLen {
+		return false
+	}
+	if len([]rune(s)) >= 8 {
+		return true
+	}
+	return looksSecretishValue(s)
+}
+
+// credLineParts вытаскивает креды из одной строки свободной формы:
+// «service → user/pass (ip)», «UI user/pass», «логин/пароль». Срабатывает
+// только на «кредитных» строках (IP или явный триггер) — чтобы не резать пути.
+func credLineParts(line string) []string {
+	if strings.TrimSpace(line) == "" {
+		return nil
+	}
+	var out []string
+	addPair := func(login, pass string) {
+		login = strings.Trim(strings.TrimSpace(login), trimValue)
+		pass = strings.Trim(strings.TrimSpace(pass), trimValue)
+		if login == "" || pass == "" {
+			return
+		}
+		if ipv4Re.MatchString(login) || ipv4Re.MatchString(pass) || looksLikeFile(pass) || looksLikeFile(login) {
+			return
+		}
+		lp, pp := strings.ToLower(login), strings.ToLower(pass)
+		if stopCredValue[lp] && stopCredValue[pp] {
+			return
+		}
+		// Пара — креды, только если хотя бы одна часть похожа на пароль
+		// (цифра/символ): client/server и docs/TZ.md так отсекаются.
+		if !looksSecretishValue(login) && !looksSecretishValue(pass) {
+			return
+		}
+		if rememberableLogin(login) {
+			out = append(out, login)
+		}
+		if !stopCredValue[pp] && len([]rune(pass)) >= minSecretLen && !cyrillicRe.MatchString(pass) {
+			out = append(out, pass)
+		}
+	}
+	// «UI логин/пароль» — явный вход в панель, срабатывает всегда.
+	for _, m := range uiCredRe.FindAllStringSubmatch(line, -1) {
+		addPair(m[1], m[2])
+	}
+	if !ipv4Re.MatchString(line) && !credLineTriggerRe.MatchString(line) {
+		return out
+	}
+	for _, m := range credPairRe.FindAllStringSubmatch(line, -1) {
+		addPair(m[1], m[2])
+	}
+	return out
+}
+
+// rememberCredLine запоминает креды из свободной строки (файл/вывод команды).
+func rememberCredLine(line string) {
+	for _, v := range credLineParts(line) {
+		rememberOne(v)
+	}
+}
+
+// rememberOne запоминает одно значение, если оно достаточно длинное и не
+// кириллица (кириллицу не трогаем — это слова инструкции, а не секрет).
+func rememberOne(v string) {
+	v = strings.Trim(strings.TrimSpace(v), trimValue)
+	if len([]rune(v)) < minSecretLen || cyrillicRe.MatchString(v) {
+		return
+	}
+	Remember(v)
+}
+
+func rememberParts(v string) {
+	v = strings.Trim(strings.TrimSpace(v), trimValue)
+	rememberOne(v)
+	for _, p := range splitCredParts(v) {
+		rememberOne(p)
+	}
+}
+
+// rememberPipeLine запоминает поля pipe-строки (формат «host|user|pass|…» из
+// local/logins): первое поле — хост/префикс — пропускаем, остальные могут быть
+// логином и паролем.
+func rememberPipeLine(line string) {
+	if !strings.Contains(line, "|") {
+		return
+	}
+	fields := strings.Split(line, "|")
+	if len(fields) < 3 {
+		return
+	}
+	for i := 1; i < len(fields); i++ {
+		f := strings.Trim(strings.TrimSpace(fields[i]), trimValue)
+		if stopPipeWords[strings.ToLower(f)] {
+			continue
+		}
+		rememberOne(f)
+	}
+}
+
+// RememberToolResult — аналог Remember для вывода инструментов (файлы, команды).
+// Агент часто читает креды из файла или вывода команды; эти значения не должны
+// повториться в его ответе. Вызывается на каждый tool result до redact.String.
+// Модель по-прежнему видит оригинал, а Display маскирует эти значения в чате.
+func RememberToolResult(s string) {
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	for _, re := range []*regexp.Regexp{jsonKeyRe, flagAssignRe} {
+		for _, m := range re.FindAllStringSubmatch(s, -1) {
+			if len(m) > 3 {
+				rememberParts(m[3])
+			}
+		}
+	}
+	for _, m := range envAssignRe.FindAllStringSubmatch(s, -1) {
+		if len(m) > 3 && isSecretAssignment(m[1], strings.Trim(m[3], `"'`)) {
+			rememberParts(m[3])
+		}
+	}
+	for _, m := range urlCredRe.FindAllStringSubmatch(s, -1) {
+		rememberParts(m[2])
+	}
+	for _, m := range skRe.FindAllStringSubmatch(s, -1) {
+		rememberParts(m[1])
+	}
+	for _, m := range zaiRe.FindAllStringSubmatch(s, -1) {
+		rememberParts(m[1])
+	}
+	for _, line := range strings.Split(s, "\n") {
+		rememberPipeLine(line)
+		rememberCredLine(line)
+	}
 }
 
 // maskRemembered прячет запомненные значения: длинные раньше коротких, чтобы

@@ -31,6 +31,7 @@
 // Edited by nc.ai 1.2.9 on Papasha 2026-11-13 21:55:16
 // Edited by nc.ai 1.2.13 on macbook 2026-11-14 22:30:07
 // Edited by nc.ai 1.2.15 on Papasha 2026-11-21 11:17:55
+// Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:52:28
 package appmeta
 
 import "time"
@@ -38,7 +39,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.2.17"
+	Version = "1.2.18"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty

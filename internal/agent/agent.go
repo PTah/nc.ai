@@ -5,6 +5,7 @@
 // Edited by nc.ai 1.1.4 on macbook 2026-11-08 19:06:11
 // Edited by nc.ai 1.1.18 on new-admin-pc 2026-11-12 10:26:51
 // Edited by nc.ai 1.2.10 on Papasha 2026-11-14 11:17:11
+// Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:43:03
 package agent
 
 import (
@@ -140,6 +141,7 @@ Edits:
 - Do not expand scope, add comments/docstrings, or drive-by refactors unless asked.
 - Do not modify tests unless asked.
 - Never hardcode API keys or secrets; point the user to env/settings.
+- Secrets (logins, passwords, tokens, API keys) may arrive in the request or in files/tool output. Use them to do the work, then forget them: NEVER repeat their values in your reply, summaries, todos, or logs. Reference only the service/host name (e.g. «доступы из файла logins»), never the credential itself.
 - If linting the same file fails 3 times, stop and ask.
 - After edits, call read_lints on the files you changed when diagnostics exist.
 
@@ -1911,6 +1913,9 @@ func (r *Runner) execOne(ctx context.Context, call llm.ToolCall, emit EmitFunc) 
 	if execErr != nil {
 		result = fmt.Sprintf("ERROR: %v", execErr)
 	}
+	// Креды, прочитанные из файла/вывода, запоминаем для Display: агент не должен
+	// повторить их в ответе, даже если модель их процитирует.
+	redact.RememberToolResult(result)
 	result = redact.String(result)
 	if name == "todo_write" && ok {
 		emit(Event{Type: "todos", Content: result, CallID: call.ID})

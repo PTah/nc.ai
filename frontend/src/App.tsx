@@ -26,6 +26,7 @@
 // Edited by nc.ai 1.2.9 on Papasha 2026-11-13 21:45:22
 // Edited by nc.ai 1.2.14 on macbook 2026-11-15 00:24:27
 // Edited by nc.ai 1.2.15 on Papasha 2026-11-21 11:15:34
+// Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:52:17
 import {FormEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
@@ -4644,6 +4645,8 @@ export default function App() {
     await refreshSessions()
     setActiveSessionId(id)
     await applyUsageStats()
+    // Новый чат — курсор сразу в поле ввода задания.
+    focusComposer()
     return id
   }
 
