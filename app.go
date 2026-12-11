@@ -42,6 +42,7 @@ import (
 	"notcursor.ai/app/internal/config"
 	"notcursor.ai/app/internal/costing"
 	"notcursor.ai/app/internal/dockicon"
+	"notcursor.ai/app/internal/egress"
 	"notcursor.ai/app/internal/fsx"
 	"notcursor.ai/app/internal/gitrepo"
 	"notcursor.ai/app/internal/gitx"
@@ -224,6 +225,7 @@ func (a *App) startup(ctx context.Context) {
 	_ = a.cfg.Load()
 	a.reloadAllowedTools()
 	a.applyHTTPConfig()
+	a.applyEgressConfig()
 	a.detectStartupNotice()
 	a.applyDeepSeekStartupDefaults()
 	sshDir, err := a.cfg.SSHDir()
@@ -1722,6 +1724,7 @@ func (a *App) GetSettings() map[string]any {
 	appData, _ := a.cfg.AppDataDir()
 	netDrops, netLastDrop, netLastDropAt := a.networkStats()
 	mirrorOn, mirrorURL := a.cfg.UpdateMirror()
+	egressOn, egressEndpoint, egressExtra := a.cfg.EgressConfig()
 	localEps := make([]map[string]any, 0, len(s.LocalEndpoints))
 	for _, ep := range a.cfg.LocalEndpoints() {
 		localEps = append(localEps, map[string]any{
@@ -1782,6 +1785,11 @@ func (a *App) GetSettings() map[string]any {
 		"agentStallMinutes":    int(a.cfg.AgentStallLimit().Minutes()),
 		"httpProtocol":         a.cfg.HTTPProtocolMode(),
 		"http2PingSec":         int(a.cfg.HTTP2Ping().Seconds()),
+		"egressOn":             egressOn,
+		"egressEndpoint":       egressEndpoint,
+		"egressExtraHosts":     egressExtra,
+		"egressHasToken":       a.cfg.HasEgressToken(),
+		"egressActive":         llm.EgressEnabled(),
 		"updateMirrorOn":       mirrorOn,
 		"updateMirrorUrl":      mirrorURL,
 		"updateMirrorHasToken": a.cfg.UpdateMirrorToken() != "",
@@ -3507,6 +3515,74 @@ func (a *App) applyHTTPConfig() {
 	ping := a.cfg.HTTP2Ping()
 	llm.SetHTTP2Keepalive(ping)
 	a.logAgentLine(fmt.Sprintf("llm http protocol=%s keepalive=%s", mode, ping))
+}
+
+// applyEgressConfig включает или выключает Remote LLM Egress (CONNECT через VPS).
+// При включении без токена/endpoint — fail-closed: egress не активен, прямой
+// выход тоже не подставляем «молча» в обход настройки (запросы упадут, пока
+// пользователь не починит туннель или не выключит режим).
+func (a *App) applyEgressConfig() {
+	on, endpoint, _ := a.cfg.EgressConfig()
+	token := a.cfg.EgressToken()
+	if !on {
+		llm.ClearEgressProxy()
+		a.logAgentLine("llm egress=off")
+		return
+	}
+	endpoint = egress.NormalizeEndpoint(endpoint)
+	if endpoint == "" || strings.TrimSpace(token) == "" {
+		// Fail-closed: не уходим на домашний IP «молча».
+		llm.SetEgressRequired(true)
+		a.logAgentLine(fmt.Sprintf("llm egress=required-but-misconfigured endpoint=%q token=%t", endpoint, token != ""))
+		return
+	}
+	if err := llm.SetEgressProxy(endpoint, token); err != nil {
+		llm.SetEgressRequired(true)
+		a.logAgentLine(fmt.Sprintf("llm egress=error %v", err))
+		return
+	}
+	a.logAgentLine(fmt.Sprintf("llm egress=on endpoint=%s", endpoint))
+}
+
+// SaveEgress сохраняет Remote LLM Egress (Settings → Network).
+// token: пустая строка при уже сохранённом токене означает «не менять»;
+// чтобы сбросить токен — clearToken=true.
+func (a *App) SaveEgress(on bool, endpoint, token, extraHosts string, clearToken bool) error {
+	if err := a.cfg.SetEgress(on, endpoint, extraHosts); err != nil {
+		return err
+	}
+	if clearToken {
+		if err := a.cfg.SetEgressToken(""); err != nil {
+			return err
+		}
+	} else if strings.TrimSpace(token) != "" {
+		if err := a.cfg.SetEgressToken(token); err != nil {
+			return err
+		}
+	}
+	a.applyEgressConfig()
+	return nil
+}
+
+// ProbeEgress проверяет CONNECT к daemon'у (без расхода API-ключа).
+func (a *App) ProbeEgress(endpoint, token string) map[string]any {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		_, endpoint, _ = a.cfg.EgressConfig()
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		token = a.cfg.EgressToken()
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	defer cancel()
+	r := egress.Probe(ctx, endpoint, token, "api.deepseek.com")
+	return map[string]any{
+		"ok":      r.OK,
+		"latency": r.Latency,
+		"error":   r.Error,
+		"target":  r.Target,
+	}
 }
 
 // SaveAgentNarration выбирает режим пояснений агента (Settings → Agent):

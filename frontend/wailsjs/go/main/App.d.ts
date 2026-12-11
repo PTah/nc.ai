@@ -189,6 +189,8 @@ export function PreferYandexModel(arg1:Array<string>):Promise<string>;
 
 export function PreferZaiModel(arg1:Array<string>):Promise<string>;
 
+export function ProbeEgress(arg1:string,arg2:string):Promise<Record<string, any>>;
+
 export function ProbeLocalHealth():Promise<Record<string, any>>;
 
 export function ProjectHasChats(arg1:string):Promise<boolean>;
@@ -270,6 +272,8 @@ export function SaveGitAuth(arg1:string,arg2:string):Promise<void>;
 export function SaveGitHosts(arg1:Array<config.GitHost>):Promise<void>;
 
 export function SaveGitTokenFor(arg1:string,arg2:string):Promise<void>;
+
+export function SaveEgress(arg1:boolean,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<void>;
 
 export function SaveHTTP2PingSec(arg1:number):Promise<void>;
 

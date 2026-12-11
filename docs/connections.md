@@ -74,6 +74,9 @@ Linux. Для Windows работает PowerShell Remoting (WinRM, порт 5985
 
 ## HTTP-провайдеры (`internal/llm`)
 
+- Опционально **Remote LLM Egress** (Settings → Network): CONNECT через `nc-egress` на VPS —
+  см. [`docs/egress.md`](egress.md) и ТЗ §3.3. Local/LAN к прокси не идут; fail-closed без
+  тихого выхода на домашний IP.
 - Транспорт **один на всё приложение** (`transport.go`), `Transport()`/`StreamTransport()` отдают
   стабильные делегаты. Поэтому `&http.Client{...}` в каждом запросе безвреден: пул соединений живёт
   в `Transport`, а не в клиенте.

@@ -350,6 +350,10 @@ export function PreferZaiModel(arg1) {
   return window['go']['main']['App']['PreferZaiModel'](arg1);
 }
 
+export function ProbeEgress(arg1, arg2) {
+  return window['go']['main']['App']['ProbeEgress'](arg1, arg2);
+}
+
 export function ProbeLocalHealth() {
   return window['go']['main']['App']['ProbeLocalHealth']();
 }
@@ -516,6 +520,10 @@ export function SaveGitTokenFor(arg1, arg2) {
 
 export function SaveHTTP2PingSec(arg1) {
   return window['go']['main']['App']['SaveHTTP2PingSec'](arg1);
+}
+
+export function SaveEgress(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['SaveEgress'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function SaveHTTPProtocol(arg1) {

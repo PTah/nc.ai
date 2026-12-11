@@ -2,6 +2,7 @@ package llm
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -95,4 +96,54 @@ func TestStreamClientUsesSharedTransport(t *testing.T) {
 	if _, ok := StreamClient(nil).Transport.(streamRoundTripper); !ok {
 		t.Fatal("stream client without base must use the shared stream transport")
 	}
+}
+
+func TestEgressProxyWiring(t *testing.T) {
+	defer ClearEgressProxy()
+
+	if EgressEnabled() {
+		t.Fatal("egress must start off")
+	}
+	if err := SetEgressProxy("10.8.0.1:7788", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if !EgressEnabled() {
+		t.Fatal("egress must be on after SetEgressProxy")
+	}
+	tr := currentPlain()
+	if tr.Proxy == nil {
+		t.Fatal("proxy func must be set")
+	}
+	u, err := tr.Proxy(&http.Request{URL: mustURL(t, "https://api.deepseek.com/v1")})
+	if err != nil || u == nil || u.Host != "10.8.0.1:7788" {
+		t.Fatalf("public API proxy = %v err=%v", u, err)
+	}
+	u, err = tr.Proxy(&http.Request{URL: mustURL(t, "http://127.0.0.1:11434/v1")})
+	if err != nil || u != nil {
+		t.Fatalf("localhost must skip proxy, got %v err=%v", u, err)
+	}
+	if tr.ProxyConnectHeader.Get("Proxy-Authorization") != "Bearer secret" {
+		t.Fatalf("connect header = %v", tr.ProxyConnectHeader)
+	}
+
+	ClearEgressProxy()
+	if EgressEnabled() {
+		t.Fatal("egress must be off after Clear")
+	}
+
+	SetEgressRequired(true)
+	defer ClearEgressProxy()
+	_, err = tr.Proxy(&http.Request{URL: mustURL(t, "https://api.deepseek.com/v1")})
+	if err == nil {
+		t.Fatal("fail-closed: public API must error when egress required without URL")
+	}
+}
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }

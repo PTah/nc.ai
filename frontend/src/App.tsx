@@ -173,6 +173,8 @@ import {
   SaveComposerHeight,
   SaveHTTP2PingSec,
   SaveHTTPProtocol,
+  SaveEgress,
+  ProbeEgress,
   ResetNetworkStats,
   SaveShowTerminal,
   GetEndSound,
@@ -2445,6 +2447,13 @@ export default function App() {
   // Сеть (Settings → Network): протокол к провайдерам, повторы и диагностика.
   const [httpProtocol, setHttpProtocol] = useState<'auto' | 'http11'>('auto')
   const [http2PingSec, setHttp2PingSec] = useState(20)
+  const [egressOn, setEgressOn] = useState(false)
+  const [egressEndpoint, setEgressEndpoint] = useState('')
+  const [egressToken, setEgressToken] = useState('')
+  const [egressHasToken, setEgressHasToken] = useState(false)
+  const [egressExtraHosts, setEgressExtraHosts] = useState('')
+  const [egressActive, setEgressActive] = useState(false)
+  const [egressProbe, setEgressProbe] = useState('')
   const [retryCount, setRetryCount] = useState(3)
   const [retryBudgetSec, setRetryBudgetSec] = useState(180)
   const [netDrops, setNetDrops] = useState(0)
@@ -3688,6 +3697,12 @@ export default function App() {
           setHttpProtocol(raw.httpProtocol === 'http11' ? 'http11' : 'auto')
           const ping = Number(raw.http2PingSec)
           setHttp2PingSec(Number.isFinite(ping) && ping !== 0 ? ping : 20)
+          setEgressOn(!!raw.egressOn)
+          setEgressEndpoint(typeof raw.egressEndpoint === 'string' ? raw.egressEndpoint : '')
+          setEgressExtraHosts(typeof raw.egressExtraHosts === 'string' ? raw.egressExtraHosts : '')
+          setEgressHasToken(!!raw.egressHasToken)
+          setEgressActive(!!raw.egressActive)
+          setEgressToken('')
           const rc = Number(raw.agentRetryCount)
           if (Number.isFinite(rc) && rc > 0) setRetryCount(rc)
           const rb = Number(raw.agentRetryBudgetSec)
@@ -6308,6 +6323,8 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
     await SaveWebToolsProvider(webTools)
     await SaveHTTPProtocol(httpProtocol)
     await SaveHTTP2PingSec(Math.max(-1, Math.min(120, Number(http2PingSec) || 0)))
+    await SaveEgress(egressOn, egressEndpoint.trim(), egressToken, egressExtraHosts.trim(), false)
+    setEgressToken('')
     await SaveUpdateMirror(updateMirrorOn, updateMirrorUrl, updateMirrorToken)
     setUpdateMirrorToken('')
     await SaveAgentRetryCount(Math.max(0, Math.min(10, Number(retryCount) || 0)))
@@ -6319,7 +6336,12 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
     // Свежий конфиг = новый базис для списка «что не сохранено».
     try {
       const fresh = await GetSettings()
-      if (fresh) savedConfigRef.current = fresh as unknown as Record<string, any>
+      if (fresh) {
+        savedConfigRef.current = fresh as unknown as Record<string, any>
+        const raw = fresh as Record<string, any>
+        setEgressActive(!!raw.egressActive)
+        setEgressHasToken(!!raw.egressHasToken)
+      }
     } catch {
       /* ignore */
     }
@@ -9450,6 +9472,88 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
             </p>
 
             <div className="nc-section-label">Network</div>
+            <label className="nc-check">
+              <input
+                type="checkbox"
+                checked={egressOn}
+                onChange={(e) => setEgressOn(e.target.checked)}
+              />
+              Remote LLM Egress (через VPS)
+            </label>
+            <label>
+              Egress endpoint (VPN host:port)
+              <input
+                type="text"
+                value={egressEndpoint}
+                placeholder="10.8.0.1:7788"
+                disabled={!egressOn}
+                onChange={(e) => setEgressEndpoint(e.target.value)}
+              />
+            </label>
+            <label>
+              Egress token {egressHasToken ? '(сохранён)' : ''}
+              <input
+                type="password"
+                value={egressToken}
+                placeholder={egressHasToken ? '•••••••• (оставьте пустым, чтобы не менять)' : 'общий секрет с nc-egress'}
+                disabled={!egressOn}
+                onChange={(e) => setEgressToken(e.target.value)}
+                autoComplete="off"
+              />
+            </label>
+            <label>
+              Extra allowlist hosts
+              <input
+                type="text"
+                value={egressExtraHosts}
+                placeholder="api.my-router.example (через запятую)"
+                disabled={!egressOn}
+                onChange={(e) => setEgressExtraHosts(e.target.value)}
+              />
+            </label>
+            <p className="nc-help">
+              Исходящие HTTPS к API провайдеров идут с Ubuntu VPS через <code>nc-egress</code>
+              (HTTP CONNECT). Agent loop, файлы и PowerShell остаются на этом ПК — модель по-прежнему
+              видит Windows. Local/Ollama на 127.0.0.1 не гоняются через VPS. Пока режим включён,
+              прямого «тихого» выхода с домашнего IP нет: без daemon чат к облаку упадёт.
+              Статус сейчас: {egressActive ? 'активен' : egressOn ? 'включён, но не готов' : 'выключен'}.
+            </p>
+            <div className="nc-row" style={{gap: 8, flexWrap: 'wrap'}}>
+              <button
+                type="button"
+                className="nc-ghost"
+                disabled={!egressOn}
+                onClick={() => {
+                  void ProbeEgress(egressEndpoint.trim(), egressToken).then((r) => {
+                    const raw = r as Record<string, any>
+                    if (raw?.ok) {
+                      setEgressProbe(`OK · ${raw.latency || '?'} · ${raw.target || ''}`)
+                    } else {
+                      setEgressProbe(`Ошибка: ${raw?.error || 'неизвестно'}`)
+                    }
+                  }).catch((e) => setEgressProbe(String(e)))
+                }}
+              >
+                Проверить туннель
+              </button>
+              {egressHasToken ? (
+                <button
+                  type="button"
+                  className="nc-ghost"
+                  disabled={!egressOn}
+                  onClick={() => {
+                    void SaveEgress(egressOn, egressEndpoint.trim(), '', egressExtraHosts.trim(), true).then(() => {
+                      setEgressHasToken(false)
+                      setEgressToken('')
+                      setEgressProbe('Токен удалён')
+                    })
+                  }}
+                >
+                  Сбросить токен
+                </button>
+              ) : null}
+            </div>
+            {egressProbe ? <p className="nc-help">{egressProbe}</p> : null}
             <label>
               HTTP protocol (LLM)
               <select

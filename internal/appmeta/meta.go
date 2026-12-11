@@ -39,7 +39,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.2.22"
+	Version = "1.3.0"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty
@@ -85,19 +85,19 @@ func retiredAt(at time.Time, now time.Time) bool {
 // Highlights are author-written release notes for the Welcome splash (not git log).
 // Keep at most 5 items; update manually for each release.
 var HighlightsRU = []string{
-	"Агент читает и пишет файлы вне проекта по абсолютному пути (G:\\…): как терминал — с подтверждением при записи",
-	"Local: правила проекта и MCP больше не раздувают промпт сверх окна — rules режутся, при нехватке контекста tools/MCP ужимаются",
+	"Remote LLM Egress: запросы к ИИ уходят с VPS через VPN, агент и PowerShell остаются на этом ПК",
 	"Новый проект одной фразой: «Создай репо и выложи на Home / на гитхаб / на work» — папка, git, репозиторий, push и проект в дашборде",
 	"MCP-серверы больше не оставляют висящих процессов: гасится всё дерево (node.exe, npx, установщики npm/pip)",
 	"Резервный провайдер: длинный лимит или перегрузка — прогон один раз продолжает на резерве, а не падает",
+	"Несколько папок в одном workspace и multitask: несколько прогонов параллельно",
 }
 
 var HighlightsEN = []string{
-	"The agent can read/write files outside the project via absolute paths (G:\\…): same as the terminal — confirm on writes",
-	"Local: project rules and MCP no longer blow past the context window — rules are capped, tools/MCP shrink when space runs out",
+	"Remote LLM Egress: LLM API calls leave via a VPS over VPN; the agent and PowerShell stay on this PC",
 	"A new project in one sentence: \"create a repo and publish it to Home / github / work\" — folder, git, remote repo, push and a dashboard project",
 	"MCP servers no longer leave stray processes: the whole tree is killed (node.exe, npx, npm/pip installers)",
 	"Fallback provider: on a long rate limit or an overload the run continues once on the backup instead of failing",
+	"Multi-folder workspaces and multitask: several agent runs in parallel",
 }
 
 // UICopy is localized chrome for the Welcome splash.

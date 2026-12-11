@@ -3,11 +3,15 @@ package llm
 
 import (
 	"crypto/tls"
+	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"notcursor.ai/app/internal/egress"
 )
 
 // HTTPProtocol — протокол, которым ходим к провайдерам (Settings → Network).
@@ -38,6 +42,14 @@ var (
 	pingInterval    = DefaultHTTP2Ping
 	plainTransport  = newProviderTransport(ProtocolAuto, false)
 	streamTransport = newProviderTransport(ProtocolAuto, true)
+
+	// Remote LLM Egress (Settings → Network): CONNECT через VPS.
+	// nil + egressRequired=false → ProxyFromEnvironment.
+	// egressRequired=true → без silent fallback на home IP (ошибка, если
+	// proxy URL не задан или CONNECT не проходит).
+	egressProxyURL      *url.URL
+	egressConnectHeader http.Header
+	egressRequired      bool
 )
 
 // SetHTTPProtocol переключает протокол для всех запросов к провайдерам.
@@ -79,6 +91,56 @@ func HTTP2Keepalive() time.Duration {
 func rebuildTransportsLocked() {
 	plainTransport = newProviderTransport(protoMode, false)
 	streamTransport = newProviderTransport(protoMode, true)
+}
+
+// SetEgressProxy включает Remote LLM Egress для всех запросов к провайдерам.
+// endpoint — host:port daemon'а в VPN; token — Bearer для CONNECT.
+func SetEgressProxy(endpoint, token string) error {
+	transportMu.Lock()
+	defer transportMu.Unlock()
+	endpoint = egress.NormalizeEndpoint(endpoint)
+	token = strings.TrimSpace(token)
+	if endpoint == "" || token == "" {
+		return fmt.Errorf("egress endpoint and token are required")
+	}
+	u, err := egress.ProxyURL(endpoint)
+	if err != nil {
+		return err
+	}
+	egressProxyURL = u
+	egressConnectHeader = egress.ConnectHeader(token)
+	egressRequired = true
+	rebuildTransportsLocked()
+	return nil
+}
+
+// SetEgressRequired включает fail-closed без рабочего proxy URL (настройка
+// «включено», но endpoint/token ещё не заданы): публичные API не уйдут
+// напрямую с домашнего IP. Всегда сбрасывает прежний proxy URL.
+func SetEgressRequired(required bool) {
+	transportMu.Lock()
+	defer transportMu.Unlock()
+	egressRequired = required
+	egressProxyURL = nil
+	egressConnectHeader = nil
+	rebuildTransportsLocked()
+}
+
+// ClearEgressProxy выключает egress; дальше снова ProxyFromEnvironment.
+func ClearEgressProxy() {
+	transportMu.Lock()
+	defer transportMu.Unlock()
+	egressProxyURL = nil
+	egressConnectHeader = nil
+	egressRequired = false
+	rebuildTransportsLocked()
+}
+
+// EgressEnabled — активен ли рабочий Remote LLM Egress (есть proxy URL).
+func EgressEnabled() bool {
+	transportMu.RLock()
+	defer transportMu.RUnlock()
+	return egressProxyURL != nil
 }
 
 // HTTPProtocolMode возвращает активный режим (для UI и логов).
@@ -130,7 +192,7 @@ func currentStream() *http.Transport {
 // newProviderTransport собирает транспорт под выбранный протокол.
 func newProviderTransport(mode HTTPProtocol, stream bool) *http.Transport {
 	tr := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: egressAwareProxy,
 		DialContext: (&net.Dialer{
 			Timeout:   15 * time.Second,
 			KeepAlive: 30 * time.Second,
@@ -164,7 +226,29 @@ func newProviderTransport(mode HTTPProtocol, stream bool) *http.Transport {
 	if stream {
 		tr.ResponseHeaderTimeout = 90 * time.Second
 	}
+	if egressConnectHeader != nil {
+		tr.ProxyConnectHeader = egressConnectHeader.Clone()
+	}
 	return tr
+}
+
+// egressAwareProxy: при включённом egress — CONNECT на VPS для публичных API;
+// localhost/LAN (Ollama и т.п.) всегда напрямую. Без silent fallback на home IP.
+func egressAwareProxy(req *http.Request) (*url.URL, error) {
+	transportMu.RLock()
+	proxy := egressProxyURL
+	required := egressRequired
+	transportMu.RUnlock()
+	if req != nil && req.URL != nil && egress.SkipProxyHost(req.URL.Hostname()) {
+		return nil, nil
+	}
+	if proxy != nil {
+		return proxy, nil
+	}
+	if required {
+		return nil, fmt.Errorf("Remote LLM Egress включён, но daemon не настроен (нет endpoint/токена) — прямой выход запрещён")
+	}
+	return http.ProxyFromEnvironment(req)
 }
 
 func normalizeProtocol(mode HTTPProtocol) HTTPProtocol {

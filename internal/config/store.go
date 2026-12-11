@@ -146,6 +146,9 @@ const (
 // секретов (нужен только для приватного зеркала; публичному — не требуется).
 const updateMirrorSecretID = "update-mirror-token"
 
+// egressSecretID — shared Bearer для Remote LLM Egress (CONNECT к nc-egress на VPS).
+const egressSecretID = "egress-token"
+
 type Settings struct {
 	// ActiveProvider selects which LLM backend is used ("deepseek" | "zai" | "openrouter" | "local").
 	ActiveProvider string `json:"activeProvider,omitempty"`
@@ -267,6 +270,14 @@ type Settings struct {
 	// HTTP2PingSec — HTTP/2 keepalive: через сколько секунд тишины (ни одного
 	// кадра от сервера) отправляем PING. 0 = DefaultHTTP2PingSec, -1 = выключено.
 	HTTP2PingSec int `json:"http2PingSec,omitempty"`
+
+	// EgressOn — Remote LLM Egress: HTTPS к провайдерам через nc-egress на VPS
+	// (Settings → Network). Agent loop и tools остаются локально.
+	EgressOn bool `json:"egressOn,omitempty"`
+	// EgressEndpoint — host:port daemon'а в VPN, например 10.8.0.1:7788.
+	EgressEndpoint string `json:"egressEndpoint,omitempty"`
+	// EgressExtraHosts — доп. хосты allowlist на стороне UI (подсказка; enforce на daemon).
+	EgressExtraHosts string `json:"egressExtraHosts,omitempty"`
 
 	// UpdateMirrorOn — качать обновления со своего зеркала (Settings → Обновления).
 	// По умолчанию выключено: остальные пользователи ходят на GitHub.
@@ -1846,6 +1857,74 @@ func NormalizeHTTPProtocol(mode string) string {
 	default:
 		return HTTPProtocolAuto
 	}
+}
+
+// EgressConfig возвращает настройки Remote LLM Egress (токен — отдельно).
+func (s *Store) EgressConfig() (on bool, endpoint, extraHosts string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings.EgressOn, strings.TrimSpace(s.settings.EgressEndpoint), strings.TrimSpace(s.settings.EgressExtraHosts)
+}
+
+// SetEgress сохраняет включение и адрес daemon'а. Пустой endpoint при on=true
+// допустим: applyEgressConfig включит fail-closed (без прямого выхода с home IP).
+func (s *Store) SetEgress(on bool, endpoint, extraHosts string) error {
+	endpoint = strings.TrimSpace(endpoint)
+	extraHosts = strings.TrimSpace(extraHosts)
+	s.mu.Lock()
+	s.settings.EgressOn = on
+	s.settings.EgressEndpoint = endpoint
+	s.settings.EgressExtraHosts = extraHosts
+	s.mu.Unlock()
+	return s.Save()
+}
+
+// EgressToken — Bearer для CONNECT к nc-egress (пусто — не задан).
+func (s *Store) EgressToken() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.keys[egressSecretID]; ok {
+		return v
+	}
+	if err := s.ensureSecretsLocked(); err != nil {
+		return ""
+	}
+	v, err := s.sec.Get(egressSecretID)
+	if err != nil {
+		return ""
+	}
+	s.keys[egressSecretID] = v
+	return v
+}
+
+// SetEgressToken сохраняет токен туннеля (пусто — удалить).
+func (s *Store) SetEgressToken(token string) error {
+	token = strings.TrimSpace(token)
+	s.mu.Lock()
+	if err := s.ensureSecretsLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	var err error
+	if token == "" {
+		err = s.sec.Delete(egressSecretID)
+		delete(s.keys, egressSecretID)
+	} else {
+		err = s.sec.Set(egressSecretID, token)
+		if err == nil {
+			s.keys[egressSecretID] = token
+		}
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+// HasEgressToken — токен задан (для UI, без раскрытия значения).
+func (s *Store) HasEgressToken() bool {
+	return strings.TrimSpace(s.EgressToken()) != ""
 }
 
 // AgentNarrationMode — режим пояснений агента: NarrationAuto (по умолчанию),
