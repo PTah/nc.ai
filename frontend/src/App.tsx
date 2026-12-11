@@ -27,7 +27,7 @@
 // Edited by nc.ai 1.2.14 on macbook 2026-11-15 00:24:27
 // Edited by nc.ai 1.2.15 on Papasha 2026-11-21 11:15:34
 // Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:52:17
-import {FormEvent, MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {FormEvent, MouseEvent as ReactMouseEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -1283,6 +1283,16 @@ function summaryVerb(names: string[]): string {
   if (hasRead && !hasRun) return 'Исследовал'
   if (hasRun) return 'Выполнил'
   return 'Сделал'
+}
+
+/** Пояснения в Settings — свёрнуты под треугольником, чтобы не забивать форму. */
+function SettingsHelp({ children, title = 'Пояснение' }: { children: ReactNode; title?: string }) {
+  return (
+    <details className="nc-settings-help">
+      <summary>{title}</summary>
+      <div className="nc-help">{children}</div>
+    </details>
+  )
 }
 
 function AskUserDialog({
@@ -3510,11 +3520,19 @@ export default function App() {
     setSettingsCat(cat)
     const labels = SETTINGS_CATS[cat]
     if (!labels) return
-    const root = document.querySelector('.nc-settings')
+    // Скроллим тело панели, не весь aside: sticky-шапка с табами больше не
+    // накрывает заголовок раздела (из‑за этого «Провайдер» обрезался пополам).
+    const root = document.querySelector('.nc-settings-body') || document.querySelector('.nc-settings')
     if (!root) return
     const nodes = Array.from(root.querySelectorAll<HTMLElement>('.nc-section-label'))
     const target = nodes.find((n) => labels.includes(n.textContent?.trim() || ''))
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (!target) return
+    const top = target.offsetTop - 8
+    if ('scrollTo' in root) {
+      ;(root as HTMLElement).scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+    } else {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   }, [])
 
   const applyUiFont = useCallback(async (next: string) => {
@@ -7991,9 +8009,10 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               ))}
             </nav>
             </div>
+            <div className="nc-settings-body">
             <div className="nc-section-label">Provider</div>
             <label>
-              Active
+              <span>Active</span>
               <select
                 value={activeProvider}
                 onChange={(e) => void applyProvider(parseProvider(e.target.value))}
@@ -8012,7 +8031,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               </select>
             </label>
             <label title="Один переход, когда основной провайдер упёрся в длинный лимит (429) или перегружен">
-              Резерв
+              <span>Резерв</span>
               <select
                 value={fallbackProvider}
                 onChange={(e) => {
@@ -8040,12 +8059,12 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     onBlur={() => void SaveFallbackModel(fallbackModel).catch(() => undefined)}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Резерв включается один раз за запрос: длинный лимит или перегрузка основного провайдера.
-                </p>
+                </SettingsHelp>
               </>
             ) : null}
-            <p className="nc-help">Ключи хранятся отдельно; ниже — настройки только активного провайдера.</p>
+            <SettingsHelp>Ключи хранятся отдельно; ниже — настройки только активного провайдера.</SettingsHelp>
             <label
               className="nc-top-check"
               title={
@@ -8176,15 +8195,15 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   {modelsBusy.deepseek ? 'Обновление…' : 'Refresh models'}
                 </button>
                 <button type="button" className="nc-ghost" onClick={() => void refreshDeepSeekBalance()}>Refresh balance</button>
-                {modelsNotes.deepseek ? <p className="nc-help">{modelsNotes.deepseek}</p> : null}
+                {modelsNotes.deepseek ? <SettingsHelp>{modelsNotes.deepseek}</SettingsHelp> : null}
                 {dsBalance && (
-                  <p className="nc-help">
+                  <SettingsHelp>
                     {dsBalance.ok
                       ? `Баланс DeepSeek: доступно ${fmtBal(dsBalance.availableUsd)} (бонус ${fmtBal(dsBalance.grantedUsd)} + пополнение ${fmtBal(dsBalance.toppedUpUsd)})${dsBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`
                       : dsBalance.detail || 'Баланс недоступен через API'}
                     {' '}
                     <span title="platform.deepseek.com/usage">GET /user/balance</span>
-                  </p>
+                  </SettingsHelp>
                 )}
                 <label>
                   API key
@@ -8195,20 +8214,20 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={deepseekKeySet ? '•••• set' : 'sk-...'}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Ключ хранится в {secretsBackend || 'системном хранилище'}, не в settings.json.
                   {deepseekKeySet ? ' Сменить: вставьте новый и Save. ' : ' '}
                   {deepseekKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('deepseek')}>Clear key</button> : null}
-                </p>
+                </SettingsHelp>
               </>
             ) : activeProvider === 'openrouter' ? (
               <>
                 <div className="nc-section-label">OpenRouter</div>
-                <p className="nc-help">
+                <SettingsHelp>
                   Prepaid: ключ на <code>openrouter.ai/keys</code>, баланс на{' '}
                   <code>openrouter.ai/credits</code> (мин. ~$5). Суффикс <code>:floor</code> — самый дешёвый провайдер.
                   Endpoint: <code>https://openrouter.ai/api/v1</code>.
-                </p>
+                </SettingsHelp>
                 <label>
                   Категория
                   <select value={orCategoryFilter} onChange={(e) => setOrCategoryFilter(e.target.value)}>
@@ -8270,7 +8289,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     openrouterTools[openrouterModel] ?? true,
                     '',
                   )
-                  return warn ? <p className="nc-help">{warn}</p> : null
+                  return warn ? <SettingsHelp>{warn}</SettingsHelp> : null
                 })()}
                 <label>
                   Custom model id
@@ -8288,21 +8307,21 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.openrouter} onClick={() => void refreshOpenRouterModels({notify: true})}>
                   {modelsBusy.openrouter ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.openrouter ? <p className="nc-help">{modelsNotes.openrouter}</p> : null}
+                {modelsNotes.openrouter ? <SettingsHelp>{modelsNotes.openrouter}</SettingsHelp> : null}
                 <button type="button" className="nc-ghost" onClick={() => void refreshOpenRouterBalance()}>Refresh balance</button>
                 {orBalance && (
-                  <p className="nc-help">
+                  <SettingsHelp>
                     {orBalance.ok
                       ? `Кредиты: ${fmtUsd(orBalance.availableUsd)} (${orBalance.detail})`
                       : orBalance.detail || 'Баланс недоступен через API'}
-                  </p>
+                  </SettingsHelp>
                 )}
-                <p className="nc-help">
+                <SettingsHelp>
                   Список из API сгруппирован по категориям (Кодинг / Рассуждения / Общие чаты / Картинки /
                   Аудио / Видео). Для агента нужны модели с tool calling — обычно это группа «Кодинг»;
                   медиа-модели в списке только для полноты, работать агентом они не могут.
                   Стоимость берём из <code>usage.cost</code> ответа OpenRouter, когда есть.
-                </p>
+                </SettingsHelp>
                 <label>
                   API key
                   <input
@@ -8312,18 +8331,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={openrouterKeySet ? '•••• set' : 'sk-or-v1-...'}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
                   {openrouterKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('openrouter')}>Clear key</button> : null}
-                </p>
+                </SettingsHelp>
               </>
             ) : activeProvider === 'qwen' ? (
               <>
                 <div className="nc-section-label">Qwen (DashScope)</div>
-                <p className="nc-help">
+                <SettingsHelp>
                   Alibaba Cloud Model Studio / QwenCloud. OpenAI-совместимый{' '}
                   <code>/compatible-mode/v1</code>, tool calling из коробки.
-                </p>
+                </SettingsHelp>
                 <label>
                   Endpoint
                   <select
@@ -8341,10 +8360,10 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     <option value="token-plan">Token Plan (QwenCloud)</option>
                   </select>
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Pay-as-you-go (<code>intl</code>/<code>cn</code>): ключ <code>sk-…</code> / <code>sk-ws-…</code> из Model Studio.
                   Token Plan: ключ <code>sk-sp-…</code> из QwenCloud → API Keys — только с этим endpoint.
-                </p>
+                </SettingsHelp>
                 <label>
                   Model
                   <select
@@ -8372,12 +8391,12 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.qwen} onClick={() => void refreshQwenModels({notify: true})}>
                   {modelsBusy.qwen ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.qwen ? <p className="nc-help">{modelsNotes.qwen}</p> : null}
-                <p className="nc-help">
+                {modelsNotes.qwen ? <SettingsHelp>{modelsNotes.qwen}</SettingsHelp> : null}
+                <SettingsHelp>
                   Для агента нужны модели с tool calling (<code>qwen-max</code>, <code>qwen-plus</code>,{' '}
                   <code>qwen-turbo</code>, <code>qwen3-coder-*</code>). Баланса через API нет — смотрите
                   консоль Model Studio. Стоимость считаем по нашему тарифу (usage.cost DashScope не отдаёт).
-                </p>
+                </SettingsHelp>
                 <label>
                   API key
                   <input
@@ -8387,20 +8406,20 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={qwenKeySet ? '•••• set' : (qwenEndpoint === 'token-plan' ? 'sk-sp-...' : 'sk-...')}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
                   {qwenKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('qwen')}>Clear key</button> : null}
-                </p>
+                </SettingsHelp>
               </>
             ) : activeProvider === 'kimi' ? (
               <>
                 <div className="nc-section-label">Kimi (Moonshot)</div>
-                <p className="nc-help">
+                <SettingsHelp>
                   Global API: <code>https://api.moonshot.ai/v1</code>. Ключ — в{' '}
                   <a href="https://platform.kimi.ai" target="_blank" rel="noreferrer">platform.kimi.ai</a>
                   {' '}→ API Keys. OpenAI-совместимый Chat Completions; thinking через{' '}
                   <code>reasoning_effort</code> / <code>reasoning_content</code>.
-                </p>
+                </SettingsHelp>
                 <label>
                   Model
                   <select
@@ -8429,20 +8448,20 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   {modelsBusy.kimi ? 'Обновление…' : 'Refresh models'}
                 </button>
                 <button type="button" className="nc-ghost" onClick={() => void refreshKimiBalance()}>Refresh balance</button>
-                {modelsNotes.kimi ? <p className="nc-help">{modelsNotes.kimi}</p> : null}
+                {modelsNotes.kimi ? <SettingsHelp>{modelsNotes.kimi}</SettingsHelp> : null}
                 {kimiBalance && (
-                  <p className="nc-help">
+                  <SettingsHelp>
                     {kimiBalance.ok
                       ? `Баланс Kimi: доступно ${fmtBal(kimiBalance.availableUsd)} (ваучер ${fmtBal(kimiBalance.voucherUsd)} + cash ${fmtBal(kimiBalance.cashUsd)})${kimiBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`
                       : kimiBalance.detail || 'Баланс недоступен через API'}
                     {' '}
                     <span title="platform.kimi.ai">GET /users/me/balance</span>
-                  </p>
+                  </SettingsHelp>
                 )}
-                <p className="nc-help">
+                <SettingsHelp>
                   По умолчанию <code>kimi-k3.1-pro</code> (1M контекст, vision, thinking always on).
                   Highspeed — быстрее и дороже. Серия K2 для новых аккаунтов с 31.10.2026 недоступна.
-                </p>
+                </SettingsHelp>
                 <label>
                   API key
                   <input
@@ -8452,20 +8471,20 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={kimiKeySet ? '•••• set' : 'sk-...'}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
                   {kimiKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('kimi')}>Clear key</button> : null}
-                </p>
+                </SettingsHelp>
               </>
             ) : activeProvider === 'yandex' ? (
               <>
                 <div className="nc-section-label">Yandex AI Studio</div>
-                <p className="nc-help">
+                <SettingsHelp>
                   OpenAI-совместимый API: <code>https://ai.api.cloud.yandex.net/v1</code>.
                   Нужны API-ключ сервисного аккаунта (scope <code>yc.ai.languageModels.execute</code>)
                   и ID каталога (folder). Модель уходит как{' '}
                   <code>gpt://&lt;folder&gt;/&lt;model&gt;/latest</code>.
-                </p>
+                </SettingsHelp>
                 <label>
                   Folder ID
                   <input
@@ -8507,12 +8526,12 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.yandex} onClick={() => void refreshYandexModels({notify: true})}>
                   {modelsBusy.yandex ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.yandex ? <p className="nc-help">{modelsNotes.yandex}</p> : null}
-                <p className="nc-help">
+                {modelsNotes.yandex ? <SettingsHelp>{modelsNotes.yandex}</SettingsHelp> : null}
+                <SettingsHelp>
                   Для агента удобны <code>yandexgpt</code> и <code>qwen3-235b-a22b-fp8</code> (tools).
                   Баланса через API нет — смотрите биллинг Yandex Cloud. Стоимость считаем
                   приблизительно в USD (usage.cost gateway не отдаёт).
-                </p>
+                </SettingsHelp>
                 <label>
                   API key
                   <input
@@ -8522,22 +8541,22 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={yandexKeySet ? '•••• set' : 'AQVN…'}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
                   {yandexKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('yandex')}>Clear key</button> : null}
-                </p>
+                </SettingsHelp>
               </>
             ) : isLocalProvider(activeProvider) ? (
               <>
                 <div className="nc-section-label">Custom servers</div>
-                <p className="nc-help">
+                <SettingsHelp>
                   Свои серверы (Custom): Ollama / LM Studio / vLLM. Список — в <code>settings.json</code>
                   (<code>localEndpoints</code>). По умолчанию полный агент (как облако). Галочка
                   <b> Custom lite</b> — короткий system + меньше tools (быстрее, но модель чаще гадает).
                   Auto-models: модели с capability <code>tools</code>. Если ответы одинаковые —
                   <b>новый чат</b> (старые «Вероятно…» в истории заражают следующие ответы).
                   Подробно, простыми словами — <code>docs/local-models-ru.md</code>.
-                </p>
+                </SettingsHelp>
                 <label
                   className="nc-top-check"
                   style={{marginBottom: 8}}
@@ -8838,7 +8857,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.local} onClick={() => void refreshLocalModels({applyPreferred: true, notify: true})}>
                   {modelsBusy.local ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.local ? <p className="nc-help">{modelsNotes.local}</p> : null}
+                {modelsNotes.local ? <SettingsHelp>{modelsNotes.local}</SettingsHelp> : null}
                 <label>
                   API token (optional)
                   <input
@@ -8848,12 +8867,12 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={localKeySet ? '•••• set' : 'обычно пусто для localhost'}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Токен — отдельно на каждый сервер ({secretsBackend || 'системное хранилище'}).
                   {localKeySet ? (
                     <button type="button" className="nc-ghost" onClick={() => void clearProviderKey(activeProvider)}>Clear token</button>
                   ) : null}
-                </p>
+                </SettingsHelp>
               </>
             ) : (
               <>
@@ -8873,9 +8892,9 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     <option value="coding">Coding Plan</option>
                   </select>
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Обычный баланс: <code>…/paas/v4</code>. DevPack / subscription: <code>…/coding/paas/v4</code>.
-                </p>
+                </SettingsHelp>
                 <label>
                   Model
                   <select
@@ -8914,23 +8933,23 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   {modelsBusy.zai ? 'Обновление…' : 'Refresh models'}
                 </button>
                 <button type="button" className="nc-ghost" onClick={() => void refreshZaiBalance()}>Refresh balance</button>
-                {modelsNotes.zai ? <p className="nc-help">{modelsNotes.zai}</p> : null}
+                {modelsNotes.zai ? <SettingsHelp>{modelsNotes.zai}</SettingsHelp> : null}
                 {zaiBalance && (
-                  <p className="nc-help">
+                  <SettingsHelp>
                     {zaiBalance.ok && zaiBalance.source === 'credit_grants'
                       ? `Баланс / grants: ${fmtUsd(zaiBalance.availableUsd)} (${zaiBalance.detail})`
                       : zaiBalance.detail || 'Баланс недоступен через API'}
-                  </p>
+                  </SettingsHelp>
                 )}
-                <p className="nc-help">
+                <SettingsHelp>
                   Бесплатно на Pay-as-you-go (по pricing Z.ai): <code>glm-4.7-flash</code>, <code>glm-4.5-flash</code>.
                   Их часто нет в <code>GET /models</code> — мы всё равно добавляем в список. <code>glm-5.3*</code> платные (нужен баланс).
                   Ошибка 1113 = нет денег на payg; либо free-модель, либо пополни баланс, либо Endpoint → Coding Plan (если есть подписка).
-                </p>
-                <p className="nc-help">
+                </SettingsHelp>
+                <SettingsHelp>
                   Список с <code>GET /models</code> (+ free flash, если каталог их скрыл). Ручной выбор модели сохраняется;
                   бесплатная подставляется только если сохранённой id нет в списке.
-                </p>
+                </SettingsHelp>
                 <label>
                   API key
                   <input
@@ -8940,18 +8959,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={zaiKeySet ? '•••• set' : 'zai-...'}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
                   {zaiKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('zai')}>Clear key</button> : null}
-                </p>
+                </SettingsHelp>
               </>
             )}
             {appDataDir ? (
-              <p className="nc-help">
+              <SettingsHelp>
                 Данные приложения: <code>{appDataDir}</code>
                 <br />
                 Чаты: <code>chats</code>, архивы: <code>chat_archive</code>, настройки: <code>settings.json</code> (без API-ключей)
-              </p>
+              </SettingsHelp>
             ) : null}
             <button type="button" className="nc-ghost" onClick={testConnect}>Test connect ({providerLabel})</button>
             <button type="button" className="nc-ghost" onClick={() => void clearAllKeys()}>Clear all keys</button>
@@ -9004,19 +9023,19 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     onChange={(e) => setSubagentsParallel(Number(e.target.value))}
                   />
                 </label>
-                <p className="nc-help">
+                <SettingsHelp>
                   Вложенный прогон экономит контекст родителя: поиск по репо → краткая сводка.
                   По умолчанию выключено; глубина ровно 1 (без рекурсии).
-                </p>
+                </SettingsHelp>
               </>
             ) : null}
 
             <div className="nc-section-label">MCP</div>
-            <p className="nc-help">
+            <SettingsHelp>
               Кнопка пресета сама скачивает пакет (pip/npm/uvx/npx) и пишет сервер в настройки.
               Tools из пресета сразу в allowlist — при желании снимите лишние. Порядок для агента:
               индекс/граф → запрос → read_file (не широкий grep вначале).
-            </p>
+            </SettingsHelp>
             <div className="nc-mcp-presets">
               {mcpPresets.map((p) => (
                 <button
@@ -9195,7 +9214,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               {gitMsg ? <span className="nc-help" style={{margin: 0}}>{gitMsg}</span> : null}
             </div>
             {mcpServers.length === 0 ? (
-              <p className="nc-help">Серверов пока нет — добавьте пресет выше.</p>
+              <SettingsHelp>Серверов пока нет — добавьте пресет выше.</SettingsHelp>
             ) : (
               mcpServers.map((srv, idx) => {
                 const st = mcpStatuses.find((x) => x.id === srv.id) || {}
@@ -9271,13 +9290,13 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                         />
                       </label>
                     )}
-                    <p className="nc-help" style={{margin: '0.2rem 0'}}>
+                    <SettingsHelp>
                       {String(srv.transport || '') === 'http' ? (
                         <code>{String(srv.url || '')}</code>
                       ) : (
                         <code>{String(srv.command || '')} {(srv.args as string[] | undefined)?.join(' ') || ''}</code>
                       )}
-                    </p>
+                    </SettingsHelp>
                     {tools.length > 0 ? (
                       <div className="nc-mcp-tools">
                         {tools.map((t) => (
@@ -9300,7 +9319,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                         ))}
                       </div>
                     ) : (
-                      <p className="nc-help">Tools появятся после «Проверить».</p>
+                      <SettingsHelp>Tools появятся после «Проверить».</SettingsHelp>
                     )}
                     <div className="nc-mcp-actions">
                       <button
@@ -9355,7 +9374,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 )
               })
             )}
-            {mcpNote ? <p className="nc-help">{mcpNote}</p> : null}
+            {mcpNote ? <SettingsHelp>{mcpNote}</SettingsHelp> : null}
 
             <label>
               Max tool steps
@@ -9413,7 +9432,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               <input type="checkbox" checked={stallOff} onChange={(e) => setStallOff(e.target.checked)} />
               Не обрывать зависший шаг (не рекомендую)
             </label>
-            <p className="nc-help">
+            <SettingsHelp>
               Шагов за один запрос: по умолчанию 120. С галочкой «без ограничения» агент не
               останавливается, а после указанного порога пишет, что работа продолжается. 0 в пороге —
               предупреждений нет.
@@ -9422,7 +9441,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               инструментов) дольше указанного времени, прогон обрывается, а в чат уходит разбор — на каком
               шаге встали, в какой фазе (ждём модель или висит инструмент) и что делать. По умолчанию
               10 минут.
-            </p>
+            </SettingsHelp>
 
             <label>
               Пояснять шаги
@@ -9439,13 +9458,13 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <option value="never">Никогда — только результат</option>
               </select>
             </label>
-            <p className="nc-help">
+            <SettingsHelp>
               По умолчанию агент молчит, но пишет коротко, когда шаг даёт значимую находку:
               подтверждён или снят диагноз, найдена причина, сменился подход, обнаружен риск.
               «Всегда» — комментарий к каждому значимому шагу (как при разборе сети/маршрутов).
               «Никогда» — только итог. Просьба «показывай промежуточные результаты» включает
               пояснения в любом режиме.
-            </p>
+            </SettingsHelp>
 
             <label>
               Веб-поиск и страницы
@@ -9462,14 +9481,14 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <option value="deepseek">DeepSeek Search &amp; Fetch</option>
               </select>
             </label>
-            <p className="nc-help">
+            <SettingsHelp>
               По умолчанию — DuckDuckGo и прямой GET: серверный поиск DeepSeek платный, поэтому он
               включается только вашим выбором, а не автоматически. DeepSeek Search &amp; Fetch работает
               тем же ключом, что и чат: ранжирование, операторы <code>site:</code>/<code>lang:</code>/
               <code>after:</code>, краткое резюме для модели и страница сразу в Markdown. Стоимость
               $0.75 за 1000 успешных запросов. Если API вернёт ошибку (кончился баланс, лимит QPS,
               сайт закрыт политикой) — запрос уходит в DuckDuckGo, а в ответе будет пометка.
-            </p>
+            </SettingsHelp>
 
             <div className="nc-section-label">Network</div>
             <label className="nc-check">
@@ -9481,7 +9500,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               Remote LLM Egress (через VPS)
             </label>
             <label>
-              Egress endpoint (VPN host:port)
+              <span>Egress endpoint (VPN host:port)</span>
               <input
                 type="text"
                 value={egressEndpoint}
@@ -9491,33 +9510,34 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               />
             </label>
             <label>
-              Egress token {egressHasToken ? '(сохранён)' : ''}
+              <span>Egress token {egressHasToken ? '(сохранён)' : ''}</span>
               <input
                 type="password"
                 value={egressToken}
-                placeholder={egressHasToken ? '•••••••• (оставьте пустым, чтобы не менять)' : 'общий секрет с nc-egress'}
+                placeholder={egressHasToken ? '•••••••• (оставьте пустым, чтобы не менять)' : 'тот же, что в /etc/nc-egress/token'}
                 disabled={!egressOn}
                 onChange={(e) => setEgressToken(e.target.value)}
                 autoComplete="off"
               />
             </label>
             <label>
-              Extra allowlist hosts
+              <span>Extra allowlist hosts</span>
               <input
                 type="text"
                 value={egressExtraHosts}
-                placeholder="api.my-router.example (через запятую)"
+                placeholder="пусто для DeepSeek/OpenRouter; иначе api.my-router.example"
                 disabled={!egressOn}
                 onChange={(e) => setEgressExtraHosts(e.target.value)}
               />
             </label>
-            <p className="nc-help">
-              Исходящие HTTPS к API провайдеров идут с Ubuntu VPS через <code>nc-egress</code>
-              (HTTP CONNECT). Agent loop, файлы и PowerShell остаются на этом ПК — модель по-прежнему
-              видит Windows. Local/Ollama на 127.0.0.1 не гоняются через VPS. Пока режим включён,
-              прямого «тихого» выхода с домашнего IP нет: без daemon чат к облаку упадёт.
-              Статус сейчас: {egressActive ? 'активен' : egressOn ? 'включён, но не готов' : 'выключен'}.
-            </p>
+            <SettingsHelp title="Как настроить Egress">
+              Токен — общий секрет, который вы сами создаёте на VPS
+              (<code>openssl rand -hex 24</code> → <code>/etc/nc-egress/token</code>) и копируете сюда;
+              это не API-ключ провайдера. Extra allowlist — только доп. хосты вне встроенного списка
+              (нужен такой же <code>-extra</code> на daemon). Подробно: <code>docs/egress.md</code>.
+              HTTPS к API идёт с VPS через CONNECT; agent/PowerShell остаются здесь. Статус:{' '}
+              {egressActive ? 'активен' : egressOn ? 'включён, но не готов' : 'выключен'}.
+            </SettingsHelp>
             <div className="nc-row" style={{gap: 8, flexWrap: 'wrap'}}>
               <button
                 type="button"
@@ -9555,7 +9575,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
             </div>
             {egressProbe ? <p className="nc-help">{egressProbe}</p> : null}
             <label>
-              HTTP protocol (LLM)
+              <span>HTTP protocol (LLM)</span>
               <select
                 value={httpProtocol}
                 onChange={(e) => {
@@ -9602,31 +9622,31 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 onChange={(e) => setHttp2PingSec(Number(e.target.value))}
               />
             </label>
-            <p className="nc-help">
+            <SettingsHelp>
               «HTTP protocol» переключает протокол к провайдерам: «Auto» — HTTP/2, если сервер его
               умеет (по умолчанию); «HTTP/1.1» выключает h2. Второе лечит обрывы длинных потоков
               («Соединение с LLM потеряно … connection reset by peer»), когда CDN, роутер с обходом
               блокировок или DPI рвут мультиплексированное h2-соединение: у api.deepseek.com
               (CloudFront) такое бывает в середине рассуждения модели.
-            </p>
-            <p className="nc-help">
+            </SettingsHelp>
+            <SettingsHelp>
               «HTTP/2 keepalive» шлёт PING через столько секунд полной тишины (ни одного кадра от
               сервера) и обрывает соединение, если ответа на PING нет 10 сек — так путь
               клиент↔edge не засыпает в NAT/DPI, а мёртвый поток виден сразу. 20 сек по умолчанию,
               -1 — выключить. Это лечит участок клиент↔edge; если поток рвёт сам origin, поможет
               короткий шаг (модель Flash для длинных прогонов) или смена маршрута, а не только ping.
-            </p>
-            <p className="nc-help">
+            </SettingsHelp>
+            <SettingsHelp>
               «Reconnect attempts» — сколько раз переподключаемся к провайдеру после сетевого
               обрыва внутри одного шага (0 = 3 по умолчанию, максимум 10). «Reconnect budget» —
               сколько суммарно готовы ждать серию повторов (0 = 180 сек): сеть, которая рвёт
               каждую попытку, не растянет прогон на десятки минут.
-            </p>
-            <p className="nc-help">
+            </SettingsHelp>
+            <SettingsHelp>
               Диагностика: обрывов соединения с LLM за этот запуск — <strong>{netDrops}</strong>
               {netLastDropAt ? ` (последний в ${netLastDropAt})` : ''}
               {netLastDrop ? <><br /><span className="nc-net-last">{netLastDrop}</span></> : null}
-            </p>
+            </SettingsHelp>
             <button
               type="button"
               className="nc-ghost"
@@ -9685,14 +9705,14 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <option value="comfortable">Просторно — большой монитор</option>
               </select>
             </label>
-            <p className="nc-help">
+            <SettingsHelp>
               Авто: чем уже окно, тем плотнее шапка, вкладки и отступы (13–14 дюймов ≈ 0.9×, 16 ≈ 0.96×,
               монитор шире 1800 px — 1×). Ручной режим фиксирует масштаб и перекрывает авто; выбор живёт на
               этой машине.
-            </p>
-            <p className="nc-help">
+            </SettingsHelp>
+            <SettingsHelp>
               UI — интерфейс и ответы в чате; Mono — код, терминал и tool-блоки.
-            </p>
+            </SettingsHelp>
             <label className="nc-check">
               <input
                 type="checkbox"
@@ -9701,14 +9721,14 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               />
               Показывать терминал (Ctrl-Shift-T)
             </label>
-            <p className="nc-help">По умолчанию скрыт — как в Cursor: задачи делает агент через tools.</p>
+            <SettingsHelp>По умолчанию скрыт — как в Cursor: задачи делает агент через tools.</SettingsHelp>
             <div className="nc-section-label">Обновления</div>
-            <p className="nc-help">
+            <SettingsHelp>
               Установлена версия <code>v{info.version}</code>
               {localBuildHash ? <> · сборка <code>{localBuildHash}</code></> : null}. При старте приложение само
               проверяет релизы и предлагает обновление только если там версия <em>новее</em>, либо
               тот же номер, но другой sha256 бинарника. Если у вас сборка новее — баннер не показывается.
-            </p>
+            </SettingsHelp>
             <label>
               Источник обновлений
               <select
@@ -9749,16 +9769,16 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 </label>
               </>
             ) : null}
-            <p className="nc-help">
+            <SettingsHelp>
               «Своё зеркало» — личный источник релизов (например, домашний Gitea): проверка и скачивание идут
               сначала с него, а если он недоступен — автоматически с GitHub. Ничего общего: адрес и токен
               хранятся только на этой машине (токен — в системном хранилище секретов), у других пользователей
               поле пустое и работает GitHub.
-            </p>
-            <p className="nc-help">
+            </SettingsHelp>
+            <SettingsHelp>
               Если зеркало не ответило, обновление уедет на GitHub — а это медленнее. Источник последней
               проверки виден ниже и в баннере обновления.
-            </p>
+            </SettingsHelp>
             <button type="button" className="nc-ghost" disabled={updateChecking} onClick={() => void checkUpdatesNow()}>
               {updateChecking ? 'Проверяю…' : 'Проверить обновления'}
             </button>
@@ -9768,19 +9788,19 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               </p>
             ) : null}
             {updateCheckSource ? (
-              <p className="nc-help">
+              <SettingsHelp>
                 Последняя проверка: {updateCheckSource === 'mirror' ? 'своё зеркало' : 'GitHub'}
                 {updateMirrorError
                   ? ` · зеркало не ответило — ${updateMirrorError}`
                   : ''}
-              </p>
+              </SettingsHelp>
             ) : null}
-            {updateError ? <p className="nc-help">{updateError}</p> : null}
+            {updateError ? <SettingsHelp>{updateError}</SettingsHelp> : null}
             <div className="nc-section-label">Shell</div>
-            <p className="nc-help">
+            <SettingsHelp>
               Интерактивный терминал через системный PTY (Windows ConPTY / macOS pty). Пустое поле — авто:
               PowerShell&nbsp;7 или&nbsp;5 на Windows, <code>$SHELL</code> на macOS/Linux.
-            </p>
+            </SettingsHelp>
             <label>
               Путь к shell
               <input
@@ -9791,7 +9811,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               />
             </label>
             {shellDetected ? (
-              <p className="nc-help">Обнаружен: <code>{shellDetected}</code></p>
+              <SettingsHelp>Обнаружен: <code>{shellDetected}</code></SettingsHelp>
             ) : null}
             <div className="nc-shell-actions">
               <button
@@ -9839,21 +9859,21 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
             </div>
 
             <div className="nc-section-label">Git &amp; SSH</div>
-            <p className="nc-help">
+            <SettingsHelp>
               Как в Cursor: логины не хранятся в приложении. Push/pull идут через системный{' '}
               <code>git</code> (credential helper / Git Credential Manager). SSH — ключи из{' '}
               <code>~/.ssh</code> или ssh-agent. Настройте доступ один раз в системе — агент подхватит его сам.
-            </p>
+            </SettingsHelp>
 
             <div className="nc-section-label">Cursor Rules</div>
-            <p className="nc-help">
+            <SettingsHelp>
               Правила читаются в нативном формате Cursor (<code>.mdc</code>/<code>.md</code> + frontmatter)
               из <code>~/.cursor/rules</code> и <code>&lt;project&gt;/.cursor/rules</code> (и legacy{' '}
               <code>.cursorrules</code> / <code>AGENTS.md</code>). Тело с{' '}
               <code>alwaysApply: true</code> (и без description/globs) попадает в системный промпт целиком;
               остальные — каталогом «name — description», пока пути в запросе не совпадут с globs.
               Двойной клик по имени — просмотр и правка файла.
-            </p>
+            </SettingsHelp>
             <ul className="nc-rules-list">
               {asList(rulesInfo.global).map((r) => (
                 <li
@@ -9886,10 +9906,10 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
             <button type="button" className="nc-ghost" onClick={() => void refreshRules(true)}>Reload rules</button>
 
             <div className="nc-section-label">Новости провайдеров</div>
-            <p className="nc-help">
+            <SettingsHelp>
               Что нового у DeepSeek, Z.AI, OpenRouter и Qwen: модели, цены, изменения API.
               Обновляется не чаще раза в сутки.
-            </p>
+            </SettingsHelp>
             <div className="nc-news-head">
               <button
                 type="button"
@@ -10005,13 +10025,15 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 ))}
               </ul>
             ) : (
-              <p className="nc-help">Пока пусто — нажмите «Обновить».</p>
+              <SettingsHelp>Пока пусто — нажмите «Обновить».</SettingsHelp>
             )}
             {news && (news.errors?.length ?? 0) > 0 && (
-              <p className="nc-help">
+              <SettingsHelp>
                 Не ответили: {(news.errors ?? []).map((e) => `${e.provider} (${e.message})`).join(', ')}
-              </p>
+              </SettingsHelp>
             )}
+
+            </div>
           </aside>
         )}
       </div>

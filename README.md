@@ -37,7 +37,7 @@ AI-агент для работы с кодом в отдельном окне: 
 Keychain / Windows Credential Manager), история чатов — локально. Наружу уходит только запрос к
 тому провайдеру LLM, которого вы выбрали сами.
 
-**Версия:** `1.3.0` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
+**Версия:** `1.3.1` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
 
 ## Быстрый старт
 
@@ -614,6 +614,7 @@ docs/                  # ТЗ, архитектура, протоколы
 ## Документация
 
 - [ТЗ](docs/TZ.md)
+- [Remote LLM Egress (VPS / VPN)](docs/egress.md) — токен, allowlist, установка `nc-egress`
 - [Сборка, установка и релиз](docs/build-and-release.md)
 - [Roadmap](docs/roadmap.md) — субагенты и планы по контексту локальных серверов
 - [Архитектура](docs/architecture/overview.md)
