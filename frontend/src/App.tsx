@@ -8933,25 +8933,23 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   {modelsBusy.zai ? 'Обновление…' : 'Refresh models'}
                 </button>
                 <button type="button" className="nc-ghost" onClick={() => void refreshZaiBalance()}>Refresh balance</button>
-                {modelsNotes.zai ? <SettingsHelp>{modelsNotes.zai}</SettingsHelp> : null}
-                {zaiBalance && (
-                  <SettingsHelp>
+                {modelsNotes.zai ? <p className="nc-help">{modelsNotes.zai}</p> : null}
+                {zaiBalance ? (
+                  <p className="nc-help">
                     {zaiBalance.ok && zaiBalance.source === 'credit_grants'
                       ? `Баланс / grants: ${fmtUsd(zaiBalance.availableUsd)} (${zaiBalance.detail})`
                       : zaiBalance.detail || 'Баланс недоступен через API'}
-                  </SettingsHelp>
-                )}
-                <SettingsHelp>
-                  Бесплатно на Pay-as-you-go (по pricing Z.ai): <code>glm-4.7-flash</code>, <code>glm-4.5-flash</code>.
-                  Их часто нет в <code>GET /models</code> — мы всё равно добавляем в список. <code>glm-5.3*</code> платные (нужен баланс).
-                  Ошибка 1113 = нет денег на payg; либо free-модель, либо пополни баланс, либо Endpoint → Coding Plan (если есть подписка).
-                </SettingsHelp>
-                <SettingsHelp>
-                  Список с <code>GET /models</code> (+ free flash, если каталог их скрыл). Ручной выбор модели сохраняется;
-                  бесплатная подставляется только если сохранённой id нет в списке.
+                  </p>
+                ) : null}
+                <SettingsHelp title="Про модели Z.ai">
+                  Список с <code>GET /models</code> (+ free flash, если каталог их скрыл). Ручной выбор
+                  сохраняется; бесплатная подставляется только если сохранённой id нет в списке.
+                  Бесплатно на Pay-as-you-go: <code>glm-4.7-flash</code>, <code>glm-4.5-flash</code>
+                  (часто нет в каталоге — добавляем сами). <code>glm-5.3*</code> платные. Ошибка 1113 =
+                  нет денег на payg; либо free-модель, либо пополни баланс, либо Endpoint → Coding Plan.
                 </SettingsHelp>
                 <label>
-                  API key
+                  <span>API key</span>
                   <input
                     type="password"
                     value={zaiKey}
@@ -8959,7 +8957,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={zaiKeySet ? '•••• set' : 'zai-...'}
                   />
                 </label>
-                <SettingsHelp>
+                <SettingsHelp title="Про ключ Z.ai">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
                   {zaiKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('zai')}>Clear key</button> : null}
                 </SettingsHelp>
@@ -9588,8 +9586,14 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <option value="http11">HTTP/1.1 (HTTP/2 выключен)</option>
               </select>
             </label>
+            <SettingsHelp title="Про HTTP protocol">
+              «Auto» — HTTP/2, если сервер умеет (по умолчанию); «HTTP/1.1» выключает h2. Второе
+              лечит обрывы длинных потоков («Соединение с LLM потеряно … connection reset by peer»),
+              когда CDN, роутер с обходом блокировок или DPI рвут мультиплексированное h2: у
+              api.deepseek.com (CloudFront) такое бывает в середине рассуждения модели.
+            </SettingsHelp>
             <label>
-              Reconnect attempts
+              <span>Reconnect attempts</span>
               <input
                 type="number"
                 min={0}
@@ -9600,7 +9604,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               />
             </label>
             <label>
-              Reconnect budget, sec
+              <span>Reconnect budget, sec</span>
               <input
                 type="number"
                 min={0}
@@ -9611,8 +9615,13 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 onChange={(e) => setRetryBudgetSec(Number(e.target.value))}
               />
             </label>
+            <SettingsHelp title="Про reconnect">
+              Attempts — сколько раз переподключаемся к провайдеру после обрыва внутри одного шага
+              (0 = 3 по умолчанию, максимум 10). Budget — суммарный лимит ожидания серии повторов
+              (0 = 180 сек): сеть, которая рвёт каждую попытку, не растянет прогон на десятки минут.
+            </SettingsHelp>
             <label>
-              HTTP/2 keepalive (PING), sec
+              <span>HTTP/2 keepalive (PING), sec</span>
               <input
                 type="number"
                 min={-1}
@@ -9622,31 +9631,17 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 onChange={(e) => setHttp2PingSec(Number(e.target.value))}
               />
             </label>
-            <SettingsHelp>
-              «HTTP protocol» переключает протокол к провайдерам: «Auto» — HTTP/2, если сервер его
-              умеет (по умолчанию); «HTTP/1.1» выключает h2. Второе лечит обрывы длинных потоков
-              («Соединение с LLM потеряно … connection reset by peer»), когда CDN, роутер с обходом
-              блокировок или DPI рвут мультиплексированное h2-соединение: у api.deepseek.com
-              (CloudFront) такое бывает в середине рассуждения модели.
+            <SettingsHelp title="Про HTTP/2 keepalive">
+              PING через столько секунд полной тишины (ни одного кадра от сервера); если ответа нет
+              10 сек — соединение обрывается. Так путь клиент↔edge не засыпает в NAT/DPI. 20 сек по
+              умолчанию, -1 — выключить. Если поток рвёт сам origin — поможет короткий шаг (Flash)
+              или смена маршрута, а не только ping.
             </SettingsHelp>
-            <SettingsHelp>
-              «HTTP/2 keepalive» шлёт PING через столько секунд полной тишины (ни одного кадра от
-              сервера) и обрывает соединение, если ответа на PING нет 10 сек — так путь
-              клиент↔edge не засыпает в NAT/DPI, а мёртвый поток виден сразу. 20 сек по умолчанию,
-              -1 — выключить. Это лечит участок клиент↔edge; если поток рвёт сам origin, поможет
-              короткий шаг (модель Flash для длинных прогонов) или смена маршрута, а не только ping.
-            </SettingsHelp>
-            <SettingsHelp>
-              «Reconnect attempts» — сколько раз переподключаемся к провайдеру после сетевого
-              обрыва внутри одного шага (0 = 3 по умолчанию, максимум 10). «Reconnect budget» —
-              сколько суммарно готовы ждать серию повторов (0 = 180 сек): сеть, которая рвёт
-              каждую попытку, не растянет прогон на десятки минут.
-            </SettingsHelp>
-            <SettingsHelp>
+            <p className="nc-help">
               Диагностика: обрывов соединения с LLM за этот запуск — <strong>{netDrops}</strong>
               {netLastDropAt ? ` (последний в ${netLastDropAt})` : ''}
               {netLastDrop ? <><br /><span className="nc-net-last">{netLastDrop}</span></> : null}
-            </SettingsHelp>
+            </p>
             <button
               type="button"
               className="nc-ghost"
@@ -9661,7 +9656,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
 
             <div className="nc-section-label">Interface</div>
             <label>
-              Theme
+              <span>Theme</span>
               <select
                 value={theme}
                 onChange={(e) => void applyTheme(e.target.value === 'light' ? 'light' : 'dark')}
@@ -9671,7 +9666,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               </select>
             </label>
             <label>
-              UI font
+              <span>UI font</span>
               <select
                 value={uiFont}
                 onChange={(e) => void applyUiFont(e.target.value)}
@@ -9684,7 +9679,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               </select>
             </label>
             <label>
-              Mono font
+              <span>Mono font</span>
               <select
                 value={monoFont}
                 onChange={(e) => void applyMonoFont(e.target.value)}
@@ -9696,8 +9691,11 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <option value="cascadia">Cascadia Mono</option>
               </select>
             </label>
+            <SettingsHelp title="Про шрифты">
+              UI — интерфейс и ответы в чате; Mono — код, терминал и tool-блоки.
+            </SettingsHelp>
             <label>
-              Плотность интерфейса
+              <span>Плотность интерфейса</span>
               <select value={density} onChange={(e) => applyDensity(e.target.value)}>
                 <option value="auto">Авто — по ширине окна</option>
                 <option value="compact">Компактно — 13–14 дюймов</option>
@@ -9705,13 +9703,10 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <option value="comfortable">Просторно — большой монитор</option>
               </select>
             </label>
-            <SettingsHelp>
+            <SettingsHelp title="Про плотность">
               Авто: чем уже окно, тем плотнее шапка, вкладки и отступы (13–14 дюймов ≈ 0.9×, 16 ≈ 0.96×,
               монитор шире 1800 px — 1×). Ручной режим фиксирует масштаб и перекрывает авто; выбор живёт на
               этой машине.
-            </SettingsHelp>
-            <SettingsHelp>
-              UI — интерфейс и ответы в чате; Mono — код, терминал и tool-блоки.
             </SettingsHelp>
             <label className="nc-check">
               <input
@@ -9721,16 +9716,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               />
               Показывать терминал (Ctrl-Shift-T)
             </label>
-            <SettingsHelp>По умолчанию скрыт — как в Cursor: задачи делает агент через tools.</SettingsHelp>
+            <SettingsHelp title="Про терминал">
+              По умолчанию скрыт — как в Cursor: задачи делает агент через tools.
+            </SettingsHelp>
             <div className="nc-section-label">Обновления</div>
-            <SettingsHelp>
+            <p className="nc-help">
               Установлена версия <code>v{info.version}</code>
               {localBuildHash ? <> · сборка <code>{localBuildHash}</code></> : null}. При старте приложение само
               проверяет релизы и предлагает обновление только если там версия <em>новее</em>, либо
               тот же номер, но другой sha256 бинарника. Если у вас сборка новее — баннер не показывается.
-            </SettingsHelp>
+            </p>
             <label>
-              Источник обновлений
+              <span>Источник обновлений</span>
               <select
                 value={updateMirrorOn ? 'mirror' : 'github'}
                 onChange={(e) => {
@@ -9746,7 +9743,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
             {updateMirrorOn ? (
               <>
                 <label>
-                  Адрес зеркала
+                  <span>Адрес зеркала</span>
                   <input
                     value={updateMirrorUrl}
                     spellCheck={false}
@@ -9757,7 +9754,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   />
                 </label>
                 <label>
-                  Токен зеркала (необязательно)
+                  <span>Токен зеркала (необязательно)</span>
                   <input
                     type="password"
                     value={updateMirrorToken}
@@ -9769,15 +9766,11 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 </label>
               </>
             ) : null}
-            <SettingsHelp>
-              «Своё зеркало» — личный источник релизов (например, домашний Gitea): проверка и скачивание идут
-              сначала с него, а если он недоступен — автоматически с GitHub. Ничего общего: адрес и токен
-              хранятся только на этой машине (токен — в системном хранилище секретов), у других пользователей
-              поле пустое и работает GitHub.
-            </SettingsHelp>
-            <SettingsHelp>
-              Если зеркало не ответило, обновление уедет на GitHub — а это медленнее. Источник последней
-              проверки виден ниже и в баннере обновления.
+            <SettingsHelp title="Про зеркало обновлений">
+              «Своё зеркало» — личный источник релизов (например, домашний Gitea): проверка и скачивание
+              сначала с него, если недоступен — с GitHub. Адрес и токен только на этой машине (токен — в
+              системном хранилище). Если зеркало молчит, обновление уедет на GitHub (медленнее); источник
+              последней проверки виден ниже и в баннере.
             </SettingsHelp>
             <button type="button" className="nc-ghost" disabled={updateChecking} onClick={() => void checkUpdatesNow()}>
               {updateChecking ? 'Проверяю…' : 'Проверить обновления'}
