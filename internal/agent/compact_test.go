@@ -64,3 +64,60 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+func TestFitHistoryToTokenBudget_KeepsTailTurns(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "user", Content: strings.Repeat("old ", 2000)},
+		{Role: "assistant", Content: strings.Repeat("ans ", 2000)},
+		{Role: "user", Content: "recent question"},
+		{Role: "assistant", Content: "recent answer"},
+	}
+	out, dropped := FitHistoryToTokenBudget(msgs, 200)
+	if dropped == 0 {
+		t.Fatal("expected to drop the fat head")
+	}
+	if len(out) == 0 || out[0].Content != "recent question" {
+		t.Fatalf("must keep last user turn, got %+v", out)
+	}
+}
+
+func TestFitHistoryToTokenBudget_DoesNotOrphanTools(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "user", Content: "u1"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{
+			{ID: "1", Function: llm.FunctionCall{Name: "run_terminal", Arguments: `{"command":"x"}`}},
+		}},
+		{Role: "tool", ToolCallID: "1", Content: "ok"},
+		{Role: "user", Content: "u2"},
+		{Role: "assistant", Content: "done"},
+	}
+	out, _ := FitHistoryToTokenBudget(msgs, 50)
+	for _, m := range out {
+		if m.Role == "tool" {
+			// tool without preceding assistant in out is illegal
+			found := false
+			for _, x := range out {
+				if x.Role == "assistant" && len(x.ToolCalls) > 0 {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("orphaned tool in %+v", out)
+			}
+		}
+	}
+	if len(out) == 0 {
+		t.Fatal("empty")
+	}
+}
+
+func TestLocalHistoryBudget(t *testing.T) {
+	if localHistoryBudget(0) != 0 {
+		t.Fatal("zero ctx → zero budget")
+	}
+	b := localHistoryBudget(32768)
+	if b < 10000 || b >= 32768 {
+		t.Fatalf("budget=%d", b)
+	}
+}

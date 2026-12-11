@@ -1230,8 +1230,24 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 		keep = keepFullToolResultsLocal
 	}
 	prior = CompactHistoryN(prior, keep)
+	localDroppedImgs := 0
+	localDroppedMsgs := 0
 	if r.isLocal() {
 		prior = NeutralizeToollessAssistants(prior)
+		// Text-only Local (llama.cpp without mmproj) отвечает 500 на любой
+		// image_url в истории — даже если текущий вопрос без картинок.
+		var nImg int
+		prior, nImg = llm.StripImagesAll(prior)
+		localDroppedImgs += nImg
+		if stripped, hit := llm.StripImages(userMsg); hit {
+			userMsg = stripped
+			localDroppedImgs++
+		}
+		if budget := localHistoryBudget(r.LocalNumCtx); budget > 0 {
+			var nDrop int
+			prior, nDrop = FitHistoryToTokenBudget(prior, budget)
+			localDroppedMsgs = nDrop
+		}
 	}
 
 	r.applyProDirective(&userMsg)
@@ -1288,6 +1304,15 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 	escalateEmptyDone := false
 	lengthContinues := 0
 	var esc escalateTracker
+	if localDroppedImgs > 0 {
+		emit(Event{Type: "notice", Content: "Local без vision: картинки из истории не отправлены (сервер отклоняет image input)."})
+	}
+	if localDroppedMsgs > 0 {
+		emit(Event{Type: "notice", Content: fmt.Sprintf(
+			"История чата обрезана под окно Local (−%d сообщ.), иначе сервер отклоняет запрос как слишком длинный.",
+			localDroppedMsgs,
+		)})
+	}
 	for step := 0; step < max; step++ {
 		if runCtx.Err() != nil {
 			if serr := stallErr(); serr != nil {

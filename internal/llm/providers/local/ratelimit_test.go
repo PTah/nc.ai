@@ -55,3 +55,23 @@ func TestMapAPIErrorOtherStatusesUnchanged(t *testing.T) {
 		t.Errorf("503: %q", got)
 	}
 }
+
+func TestMapAPIErrorPermanentImage500(t *testing.T) {
+	body := []byte(`{"error":{"code":500,"message":"image input is not supported - hint: if this is unexpected, you may need to provide the mmproj","type":"server_error"}}`)
+	err := mapAPIError(500, body, http.Header{})
+	got := err.Error()
+	if strings.Contains(got, "временно недоступен") {
+		t.Fatalf("permanent image error must not look transient: %q", got)
+	}
+	if !strings.Contains(got, "image input is not supported") {
+		t.Fatalf("must surface server message: %q", got)
+	}
+}
+
+func TestMapAPIErrorTransient500KeepsDetail(t *testing.T) {
+	body := []byte(`{"error":{"message":"slot unavailable"}}`)
+	got := mapAPIError(500, body, nil).Error()
+	if !strings.Contains(got, "временно недоступен") || !strings.Contains(got, "slot unavailable") {
+		t.Fatalf("got %q", got)
+	}
+}

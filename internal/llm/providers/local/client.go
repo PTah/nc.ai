@@ -428,6 +428,17 @@ func mapAPIError(status int, body []byte, h http.Header) error {
 		}
 		return llm.NewRateLimitError("Local API", h, body)
 	case 500, 502, 503:
+		detail := msg
+		if detail == "" {
+			detail = llm.TruncateRunes(string(body), 400)
+		}
+		// Постоянные отказы (нет vision / шаблон) — не маскируем под «временно».
+		if detail != "" && isPermanentLocalFailure(detail) {
+			return fmt.Errorf("Local API: %s", detail)
+		}
+		if detail != "" {
+			return fmt.Errorf("Local API временно недоступен (%d): %s", status, detail)
+		}
 		return fmt.Errorf("Local API временно недоступен (%d).", status)
 	}
 	detail := msg
@@ -435,6 +446,23 @@ func mapAPIError(status int, body []byte, h http.Header) error {
 		detail = llm.TruncateRunes(string(body), 400)
 	}
 	return fmt.Errorf("local: HTTP %d: %s", status, detail)
+}
+
+// isPermanentLocalFailure — ответ сервера, который ретраить бессмысленно.
+func isPermanentLocalFailure(msg string) bool {
+	m := strings.ToLower(msg)
+	for _, n := range []string{
+		"image input is not supported",
+		"mmproj",
+		"exceed_context",
+		"exceeds the available context",
+		"context size",
+	} {
+		if strings.Contains(m, n) {
+			return true
+		}
+	}
+	return false
 }
 
 func uniqueSorted(ids []string) []string {
