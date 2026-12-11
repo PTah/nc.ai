@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -117,7 +118,38 @@ func TestLocalHistoryBudget(t *testing.T) {
 		t.Fatal("zero ctx → zero budget")
 	}
 	b := localHistoryBudget(32768)
-	if b < 10000 || b >= 32768 {
-		t.Fatalf("budget=%d", b)
+	// История должна быть заметно меньше окна: system/tools съедают остальное.
+	if b < 2048 || b > 6144 {
+		t.Fatalf("budget=%d, want 2048..6144", b)
+	}
+}
+
+func TestFitHistoryToTokenBudget_AggressiveEnough(t *testing.T) {
+	msgs := make([]llm.Message, 0, 40)
+	for i := 0; i < 20; i++ {
+		msgs = append(msgs,
+			llm.Message{Role: "user", Content: strings.Repeat("вопрос ", 800)},
+			llm.Message{Role: "assistant", Content: strings.Repeat("ответ ", 800), ToolCalls: []llm.ToolCall{
+				{ID: fmt.Sprintf("%d", i), Function: llm.FunctionCall{Name: "run_terminal", Arguments: `{"command":"x"}`}},
+			}},
+			llm.Message{Role: "tool", ToolCallID: fmt.Sprintf("%d", i), Content: strings.Repeat("лог\n", 400)},
+		)
+	}
+	out, dropped := FitHistoryToTokenBudget(msgs, 6000)
+	if dropped == 0 {
+		t.Fatal("expected drops")
+	}
+	if estimateMessagesTokens(out) > 6000*2 {
+		// допускаем небольшой перехлёст оценки на последнем ходе, но не x2+
+		t.Fatalf("still too fat: tokens=%d len=%d", estimateMessagesTokens(out), len(out))
+	}
+}
+
+func TestIsContextOverflowError(t *testing.T) {
+	if !isContextOverflowError(fmt.Errorf("local: HTTP 400: request (38992 tokens) exceeds the available context size (32768 tokens)")) {
+		t.Fatal("should detect overflow")
+	}
+	if isContextOverflowError(fmt.Errorf("Local API временно недоступен (500)")) {
+		t.Fatal("500 is not overflow")
 	}
 }

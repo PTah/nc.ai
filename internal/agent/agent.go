@@ -1305,7 +1305,7 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 	lengthContinues := 0
 	var esc escalateTracker
 	if localDroppedImgs > 0 {
-		emit(Event{Type: "notice", Content: "Local без vision: картинки из истории не отправлены (сервер отклоняет image input)."})
+		emit(Event{Type: "notice", Content: "В этой сессии раньше были скриншоты — Local без vision их не принимает, из истории убраны (к текущему «текстовому» сообщению это не относится)."})
 	}
 	if localDroppedMsgs > 0 {
 		emit(Event{Type: "notice", Content: fmt.Sprintf(
@@ -1313,6 +1313,7 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 			localDroppedMsgs,
 		)})
 	}
+	contextShrinkDone := false
 	for step := 0; step < max; step++ {
 		if runCtx.Err() != nil {
 			if serr := stallErr(); serr != nil {
@@ -1376,6 +1377,24 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 			Model:           model,
 		}
 		resp, streamed, err := r.chat(runCtx, req, emit)
+		if err != nil && r.isLocal() && !contextShrinkDone && !streamed && isContextOverflowError(err) {
+			// Оценка токенов промахнулась — ещё раз жмём уже собранный messages
+			// (system/map остаются, mid-история выкидывается).
+			contextShrinkDone = true
+			budget := r.LocalNumCtx
+			if budget <= 0 {
+				budget = 8192
+			}
+			before := len(messages)
+			messages = shrinkMessagesForLocalContext(messages, budget*2/5)
+			emit(Event{Type: "notice", Content: fmt.Sprintf(
+				"Local: промпт всё ещё больше окна контекста — ещё раз укоротил историю (%d→%d сообщ.) и повторяю.",
+				before, len(messages),
+			)})
+			r.logf("local context overflow retry: %v (msgs %d→%d)", err, before, len(messages))
+			step--
+			continue
+		}
 		if err != nil {
 			if serr := stallErr(); serr != nil {
 				return messages, serr

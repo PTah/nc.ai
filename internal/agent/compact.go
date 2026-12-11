@@ -149,27 +149,34 @@ func orTool(name string) string {
 }
 
 // estimateMsgTokens — грубая оценка токенов сообщения для подгонки под окно
-// Local. Намеренно завышена (runes/2 + tool_calls), чтобы не упираться в 400
-// exceed_context_size после отправки.
+// Local. Считаем ~1 руна ≈ 1 токен (с запасом): занижение даёт HTTP 400
+// exceed_context_size уже после «успешной» обрезки.
 func estimateMsgTokens(m llm.Message) int {
 	n := utf8.RuneCountInString(m.Content)
 	n += utf8.RuneCountInString(m.ReasoningContent)
 	for _, p := range m.Parts {
 		n += utf8.RuneCountInString(p.Text)
 		if p.Type == "image_url" {
-			// Даже после StripImages сюда не должны попадать; запас на битый вход.
 			n += 256
 		}
 	}
 	for _, tc := range m.ToolCalls {
 		n += utf8.RuneCountInString(tc.Function.Name)
 		n += utf8.RuneCountInString(tc.Function.Arguments)
-		n += 24
+		n += 32
 	}
-	if n < 8 {
-		n = 8
+	if n < 16 {
+		n = 16
 	}
-	return (n + 1) / 2
+	return n
+}
+
+func estimateMessagesTokens(msgs []llm.Message) int {
+	total := 0
+	for _, m := range msgs {
+		total += estimateMsgTokens(m)
+	}
+	return total
 }
 
 // FitHistoryToTokenBudget оставляёт хвост истории, который укладывается в
@@ -181,7 +188,10 @@ func FitHistoryToTokenBudget(messages []llm.Message, budget int) (out []llm.Mess
 	if budget <= 0 || len(messages) == 0 {
 		return messages, 0
 	}
-	// Разбиваем на ходы: каждый ход начинается с user (или с первого сообщения).
+	if estimateMessagesTokens(messages) <= budget {
+		return messages, 0
+	}
+
 	type turn struct{ from, to int } // [from, to)
 	var turns []turn
 	start := 0
@@ -193,7 +203,7 @@ func FitHistoryToTokenBudget(messages []llm.Message, budget int) (out []llm.Mess
 	}
 	turns = append(turns, turn{start, len(messages)})
 
-	keepFrom := 0
+	keepFrom := len(messages)
 	total := 0
 	for i := len(turns) - 1; i >= 0; i-- {
 		t := turns[i]
@@ -201,24 +211,16 @@ func FitHistoryToTokenBudget(messages []llm.Message, budget int) (out []llm.Mess
 		for j := t.from; j < t.to; j++ {
 			cost += estimateMsgTokens(messages[j])
 		}
-		if total+cost > budget && i < len(turns)-1 {
-			// Уже есть хотя бы один хвост — дальше не берём.
-			keepFrom = t.to
-			break
-		}
-		if total+cost > budget && i == len(turns)-1 {
-			// Даже последний ход не влезает — оставляем его целиком (лучше 400
-			// с понятным текстом, чем пустой запрос), но режем tool-контент ещё.
-			keepFrom = t.from
+		if total+cost > budget {
 			break
 		}
 		total += cost
 		keepFrom = t.from
 	}
-	if keepFrom <= 0 {
-		return messages, 0
+	// Ни один полный ход не влез — берём только последний user-ход и жмём tools.
+	if keepFrom >= len(messages) {
+		keepFrom = turns[len(turns)-1].from
 	}
-	// Не начинать с «голого» tool — иначе OpenAI-валидация истории падает.
 	for keepFrom < len(messages) && messages[keepFrom].Role == "tool" {
 		keepFrom++
 	}
@@ -226,28 +228,173 @@ func FitHistoryToTokenBudget(messages []llm.Message, budget int) (out []llm.Mess
 		return messages[len(messages)-1:], len(messages) - 1
 	}
 	out = messages[keepFrom:]
+	if estimateMessagesTokens(out) > budget {
+		out = CompactHistoryN(out, 0)
+	}
+	if estimateMessagesTokens(out) > budget {
+		out = keepLastUserTurn(out)
+		out = CompactHistoryN(out, 0)
+	}
+	if estimateMessagesTokens(out) > budget {
+		out = truncateMessagesToBudget(out, budget)
+	}
 	return out, keepFrom
 }
 
-// localHistoryBudget — сколько токенов истории оставляем под LocalNumCtx:
-// система, tools и ответ модели забирают заметную долю окна.
+func keepLastUserTurn(messages []llm.Message) []llm.Message {
+	if len(messages) == 0 {
+		return messages
+	}
+	start := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			start = i
+			break
+		}
+	}
+	return messages[start:]
+}
+
+// truncateMessagesToBudget режет длинный Content у сообщений с головы хвоста,
+// пока сумма не влезет. Последнее user-сообщение стараемся оставить читаемым.
+func truncateMessagesToBudget(messages []llm.Message, budget int) []llm.Message {
+	if budget <= 0 || len(messages) == 0 {
+		return messages
+	}
+	out := make([]llm.Message, len(messages))
+	copy(out, messages)
+	for estimateMessagesTokens(out) > budget {
+		trimmed := false
+		lastUser := -1
+		for i := len(out) - 1; i >= 0; i-- {
+			if out[i].Role == "user" {
+				lastUser = i
+				break
+			}
+		}
+		for i := 0; i < len(out); i++ {
+			if i == lastUser {
+				continue
+			}
+			if utf8.RuneCountInString(out[i].Content) > 240 {
+				// лимит уже с «…», иначе 240+ellipsis снова > 240 и цикл вечный
+				out[i].Content = truncateRunes(out[i].Content, 239) + "…"
+				out[i].ReasoningContent = ""
+				trimmed = true
+				break
+			}
+			if len(out[i].ToolCalls) > 0 {
+				for j := range out[i].ToolCalls {
+					if len(out[i].ToolCalls[j].Function.Arguments) > 80 {
+						out[i].ToolCalls[j].Function.Arguments = `{"_":"omitted"}`
+						trimmed = true
+					}
+				}
+				if trimmed {
+					break
+				}
+			}
+		}
+		if !trimmed && lastUser >= 0 && utf8.RuneCountInString(out[lastUser].Content) > 400 {
+			out[lastUser].Content = truncateRunes(out[lastUser].Content, 399) + "…"
+			trimmed = true
+		}
+		if !trimmed {
+			break
+		}
+	}
+	return out
+}
+
+func truncateRunes(s string, n int) string {
+	if n <= 0 || s == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	i := 0
+	for idx := range s {
+		if i == n {
+			return s[:idx]
+		}
+		i++
+	}
+	return s
+}
+
+// localHistoryBudget — сколько токенов оставляем на prior-историю.
+// System + tools (MCP) + project_map + ответ часто съедают 12–20k из 32k;
+// history/2 раньше оставлял слишком много → 400 exceed_context_size.
 func localHistoryBudget(numCtx int) int {
 	if numCtx <= 0 {
 		return 0
 	}
-	reserve := numCtx / 3
-	if reserve < 4096 {
-		reserve = numCtx / 2
+	// ~20% окна на историю, потолок 6k — остальное под system/tools/reply.
+	b := numCtx / 5
+	if b > 6144 {
+		b = 6144
 	}
-	if reserve > 12288 {
-		reserve = 12288
-	}
-	b := numCtx - reserve
 	if b < 1024 {
-		b = numCtx / 2
+		b = numCtx / 3
 	}
 	if b < 512 {
 		b = 512
 	}
 	return b
+}
+
+// isContextOverflowError — Local/llama отказал из‑за размера промпта.
+func isContextOverflowError(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := strings.ToLower(err.Error())
+	for _, n := range []string{
+		"exceed_context",
+		"exceeds the available context",
+		"context size",
+		"n_ctx",
+	} {
+		if strings.Contains(m, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// shrinkMessagesForLocalContext выкидывает mid-историю из уже собранного
+// messages (system + map + prior + user), оставляя system/map/memory и хвост.
+func shrinkMessagesForLocalContext(messages []llm.Message, budget int) []llm.Message {
+	if budget <= 0 || len(messages) < 3 {
+		return messages
+	}
+	// Префикс: system и служебные user-блоки (<project_map>, <project_memory>).
+	prefixEnd := 0
+	for prefixEnd < len(messages) {
+		m := messages[prefixEnd]
+		if m.Role == "system" {
+			prefixEnd++
+			continue
+		}
+		if m.Role == "user" && (strings.Contains(m.Content, "<project_map>") ||
+			strings.Contains(m.Content, "<project_memory>") ||
+			strings.Contains(m.Content, "<ide_context>")) {
+			prefixEnd++
+			continue
+		}
+		break
+	}
+	prefix := messages[:prefixEnd]
+	rest := messages[prefixEnd:]
+	prefixCost := estimateMessagesTokens(prefix)
+	histBudget := budget - prefixCost
+	if histBudget < 512 {
+		histBudget = 512
+	}
+	rest, _ = FitHistoryToTokenBudget(rest, histBudget)
+	out := make([]llm.Message, 0, len(prefix)+len(rest))
+	out = append(out, prefix...)
+	out = append(out, rest...)
+	return out
 }
