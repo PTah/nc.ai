@@ -2599,6 +2599,9 @@ input[type="radio"]:focus-visible {
   min-height: 0;
   overflow: auto;
   padding-right: 0.15rem;
+  /* Запас снизу: select у края панели иначе открывает список «в никуда»
+     и WebView2 обрезает options. */
+  padding-bottom: 6rem;
 }
 /* Пояснения свёрнуты под треугольником (native <details>). */
 .nc-settings-help {

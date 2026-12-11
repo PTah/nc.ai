@@ -3520,20 +3520,38 @@ export default function App() {
     setSettingsCat(cat)
     const labels = SETTINGS_CATS[cat]
     if (!labels) return
-    // Скроллим тело панели, не весь aside: sticky-шапка с табами больше не
-    // накрывает заголовок раздела (из‑за этого «Провайдер» обрезался пополам).
-    const root = document.querySelector('.nc-settings-body') || document.querySelector('.nc-settings')
+    // Скролл только в .nc-settings-body. offsetTop относительно offsetParent
+    // (часто весь aside с шапкой) давал сдвиг на высоту topbar — «Провайдер»
+    // перескакивал Active/Резерв и резал начало раздела.
+    const root =
+      (document.querySelector('.nc-settings-body') as HTMLElement | null) ??
+      (document.querySelector('.nc-settings') as HTMLElement | null)
     if (!root) return
     const nodes = Array.from(root.querySelectorAll<HTMLElement>('.nc-section-label'))
     const target = nodes.find((n) => labels.includes(n.textContent?.trim() || ''))
     if (!target) return
-    const top = target.offsetTop - 8
-    if ('scrollTo' in root) {
-      ;(root as HTMLElement).scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
-    } else {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+    const cRect = root.getBoundingClientRect()
+    const tRect = target.getBoundingClientRect()
+    const top = tRect.top - cRect.top + root.scrollTop - 8
+    root.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
   }, [])
+
+  // Select у края overflow-панели: WebView2 клипает выпадающий список.
+  // Перед открытием поднимаем поле в центр видимой области body.
+  useEffect(() => {
+    if (!showSettings) return
+    const root = document.querySelector('.nc-settings-body')
+    if (!root) return
+    const onFocusIn = (e: Event) => {
+      const el = e.target as HTMLElement | null
+      if (!el || el.tagName !== 'SELECT') return
+      window.requestAnimationFrame(() => {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      })
+    }
+    root.addEventListener('focusin', onFocusIn)
+    return () => root.removeEventListener('focusin', onFocusIn)
+  }, [showSettings])
 
   const applyUiFont = useCallback(async (next: string) => {
     const id = normalizeUiFont(next)
