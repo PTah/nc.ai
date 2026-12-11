@@ -39,7 +39,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.2.20"
+	Version = "1.2.21"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty
@@ -85,7 +85,7 @@ func retiredAt(at time.Time, now time.Time) bool {
 // Highlights are author-written release notes for the Welcome splash (not git log).
 // Keep at most 5 items; update manually for each release.
 var HighlightsRU = []string{
-	"Local: длинный чат с картинками больше не падает с 500 — картинки снимаются, история подрезается под окно контекста",
+	"Local: правила проекта и MCP больше не раздувают промпт сверх окна — rules режутся, при нехватке контекста tools/MCP ужимаются",
 	"Новый проект одной фразой: «Создай репо и выложи на Home / на гитхаб / на work» — папка, git, репозиторий, push и проект в дашборде",
 	"MCP-серверы больше не оставляют висящих процессов: гасится всё дерево (node.exe, npx, установщики npm/pip), а сервер, упавший сам, забирает с собой потомков",
 	"Резервный провайдер: длинный лимит или перегрузка — прогон один раз продолжает на резерве, а не падает",
@@ -93,7 +93,7 @@ var HighlightsRU = []string{
 }
 
 var HighlightsEN = []string{
-	"Local: long chats with images no longer die with HTTP 500 — images are stripped and history is fitted to the context window",
+	"Local: project rules and MCP no longer blow past the context window — rules are capped, tools/MCP shrink when space runs out",
 	"A new project in one sentence: \"create a repo and publish it to Home / github / work\" — folder, git, remote repo, push and a dashboard project",
 	"MCP servers no longer leave stray processes: the whole tree is killed (node.exe, npx, npm/pip installers), and a server that dies on its own takes its children with it",
 	"Fallback provider: on a long rate limit or an overload the run continues once on the backup instead of failing",

@@ -2,11 +2,13 @@
 package agent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"notcursor.ai/app/internal/llm"
+	"notcursor.ai/app/internal/tools"
 )
 
 // History compaction: keep recent tool results verbatim, collapse older ones
@@ -361,6 +363,103 @@ func isContextOverflowError(err error) bool {
 		}
 	}
 	return false
+}
+
+func estimateToolSpecsTokens(specs []llm.ToolSpec) int {
+	if len(specs) == 0 {
+		return 0
+	}
+	b, err := json.Marshal(specs)
+	if err != nil {
+		return len(specs) * 200
+	}
+	n := utf8.RuneCount(b)
+	if n < len(specs)*32 {
+		n = len(specs) * 32
+	}
+	return n
+}
+
+// shrinkLocalPrefill ужимает то, что раздувает Local до первого токена ответа:
+// длинные project rules, полный набор tools, MCP ExtraTools. История — вторично.
+func (r *Runner) shrinkLocalPrefill(messages []llm.Message, toolSpecs []llm.ToolSpec, emit EmitFunc) ([]llm.Message, []llm.ToolSpec) {
+	if r == nil {
+		return messages, toolSpecs
+	}
+	if len(r.ExtraTools) > 0 {
+		r.ExtraTools = nil
+		if emit != nil {
+			emit(Event{Type: "notice", Content: "Local: MCP-инструменты временно отключены — не влезают в окно контекста."})
+		}
+	}
+	r.LocalLite = true
+	r.SubagentsEnabled = false
+	maxRules := localMaxRulesBytes(r)
+	if maxRules <= 0 {
+		maxRules = 2500
+	}
+	if maxRules > 2000 {
+		maxRules = 2000
+	}
+	if len(r.RulesText) > maxRules {
+		r.RulesText = r.RulesText[:maxRules]
+		if emit != nil {
+			emit(Event{Type: "notice", Content: "Local: проектные правила урезаны — полный набор не влезает в окно контекста сервера."})
+		}
+	}
+	if tree := strings.TrimSpace(r.ProjectMap); len(tree) > 1200 {
+		r.ProjectMap = tree[:1200] + "\n…"
+	}
+	toolSpecs = tools.SpecsForLite(r.PlanMode)
+	// Пересобираем system/map с новыми лимитами; prior + последний user сохраняем.
+	prior, user := splitPriorAndUser(messages)
+	prior, _ = FitHistoryToTokenBudget(prior, localHistoryBudget(r.LocalNumCtx))
+	if user.Role == "" {
+		user = llm.UserText(r.UserText)
+	}
+	messages = r.buildMessages(prior, user)
+	return messages, toolSpecs
+}
+
+func splitPriorAndUser(messages []llm.Message) (prior []llm.Message, user llm.Message) {
+	if len(messages) == 0 {
+		return nil, llm.Message{}
+	}
+	// пропускаем system и служебные user-блоки
+	start := 0
+	for start < len(messages) {
+		m := messages[start]
+		if m.Role == "system" {
+			start++
+			continue
+		}
+		if m.Role == "user" && (strings.Contains(m.Content, "<project_map>") ||
+			strings.Contains(m.Content, "<project_memory>") ||
+			strings.Contains(m.Content, "<ide_context>") ||
+			strings.Contains(m.Content, "<turn_rules>")) {
+			start++
+			continue
+		}
+		break
+	}
+	rest := messages[start:]
+	if len(rest) == 0 {
+		return nil, llm.Message{}
+	}
+	user = rest[len(rest)-1]
+	if user.Role != "user" {
+		// ищем последний user
+		for i := len(rest) - 1; i >= 0; i-- {
+			if rest[i].Role == "user" {
+				user = rest[i]
+				prior = rest[:i]
+				return prior, user
+			}
+		}
+		return rest, llm.Message{}
+	}
+	prior = rest[:len(rest)-1]
+	return prior, user
 }
 
 // shrinkMessagesForLocalContext выкидывает mid-историю из уже собранного

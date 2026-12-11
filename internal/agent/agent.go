@@ -698,11 +698,10 @@ func (r *Runner) systemPrompt() string {
 	if rules == "" {
 		return base
 	}
-	if r.LocalLite || r.subagentMode {
-		// Keep rules short on weak local models / nested runs.
-		const maxRules = 2500
-		if len(rules) > maxRules {
-			rules = rules[:maxRules] + "\n…"
+	if max := localMaxRulesBytes(r); max > 0 {
+		// nc.ai/.cursor/rules легко даёт 60k+ рун — больше всего окна Local 32k.
+		if len(rules) > max {
+			rules = rules[:max] + "\n…"
 		}
 	}
 	return base + "\n\n" +
@@ -711,6 +710,29 @@ func (r *Runner) systemPrompt() string {
 		"Follow them strictly; when they conflict with this base prompt, the rules win. " +
 		"Path-scoped turn rules, if any, arrive in a later user message.\n\n" +
 		rules
+}
+
+// localMaxRulesBytes — потолок проектных правил в system prompt для Local.
+// 0 = без лимита (облако). На Local без лимита rules одни съедают всё окно.
+func localMaxRulesBytes(r *Runner) int {
+	if r == nil || !r.isLocal() {
+		return 0
+	}
+	if r.LocalLite || r.subagentMode {
+		return 2500
+	}
+	if r.LocalNumCtx <= 0 {
+		return 4000
+	}
+	// ~1/8 окна, потолок 4k — остальное под tools/MCP/историю/ответ.
+	m := r.LocalNumCtx / 8
+	if m > 4000 {
+		m = 4000
+	}
+	if m < 1500 {
+		m = 1500
+	}
+	return m
 }
 
 // buildMessages assembles the request in prefix-cache-friendly order:
@@ -1314,6 +1336,7 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 		)})
 	}
 	contextShrinkDone := false
+	localPrefillShrunk := false
 	for step := 0; step < max; step++ {
 		if runCtx.Err() != nil {
 			if serr := stallErr(); serr != nil {
@@ -1376,22 +1399,28 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 			Stream:          true,
 			Model:           model,
 		}
+		// Prefill: system+rules+tools(+MCP) сами по себе могут быть > n_ctx
+		// (у nc.ai одни .cursor/rules ≈ 60k рун при окне 32k).
+		if r.isLocal() && r.LocalNumCtx > 0 && !localPrefillShrunk {
+			if est := estimateMessagesTokens(messages) + estimateToolSpecsTokens(toolSpecs); est > r.LocalNumCtx*85/100 {
+				localPrefillShrunk = true
+				messages, toolSpecs = r.shrinkLocalPrefill(messages, toolSpecs, emit)
+				req.Messages = messages
+				req.Tools = toolSpecs
+			}
+		}
 		resp, streamed, err := r.chat(runCtx, req, emit)
 		if err != nil && r.isLocal() && !contextShrinkDone && !streamed && isContextOverflowError(err) {
-			// Оценка токенов промахнулась — ещё раз жмём уже собранный messages
-			// (system/map остаются, mid-история выкидывается).
+			// Не история: обычно rules+полный набор tools/MCP. Жмём prefill и повторяем.
 			contextShrinkDone = true
-			budget := r.LocalNumCtx
-			if budget <= 0 {
-				budget = 8192
-			}
+			localPrefillShrunk = true
 			before := len(messages)
-			messages = shrinkMessagesForLocalContext(messages, budget*2/5)
+			messages, toolSpecs = r.shrinkLocalPrefill(messages, toolSpecs, emit)
 			emit(Event{Type: "notice", Content: fmt.Sprintf(
-				"Local: промпт всё ещё больше окна контекста — ещё раз укоротил историю (%d→%d сообщ.) и повторяю.",
-				before, len(messages),
+				"Local: промпт больше окна контекста (%d tok) — ужал rules/tools/MCP и повторяю (сообщ. %d→%d).",
+				r.LocalNumCtx, before, len(messages),
 			)})
-			r.logf("local context overflow retry: %v (msgs %d→%d)", err, before, len(messages))
+			r.logf("local context overflow retry: %v (msgs %d→%d tools=%d)", err, before, len(messages), len(toolSpecs))
 			step--
 			continue
 		}
