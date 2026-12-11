@@ -39,7 +39,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.3.3"
+	Version = "1.3.4"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty
@@ -85,7 +85,7 @@ func retiredAt(at time.Time, now time.Time) bool {
 // Highlights are author-written release notes for the Welcome splash (not git log).
 // Keep at most 5 items; update manually for each release.
 var HighlightsRU = []string{
-	"Settings → «Провайдер»: скролл к Active/Резерв без перескока; select не клипается панелью",
+	"Settings → Модели: баланс/заметки — текстом; пояснения с заголовком под своим полем",
 	"Remote LLM Egress: запросы к ИИ уходят с VPS через VPN; MCP-процессы гасятся деревом",
 	"Новый проект одной фразой: «Создай репо и выложи на Home / на гитхаб / на work» — папка, git, репозиторий, push и проект в дашборде",
 	"Резервный провайдер: длинный лимит или перегрузка — прогон один раз продолжает на резерве, а не падает",
@@ -93,7 +93,7 @@ var HighlightsRU = []string{
 }
 
 var HighlightsEN = []string{
-	"Settings → Provider: scrolls to Active/Fallback correctly; selects are not clipped by the panel",
+	"Settings → Models: balance/notes stay plain text; titled help sits under its own field",
 	"Remote LLM Egress: LLM API calls leave via a VPS over VPN; the agent and PowerShell stay on this PC",
 	"A new project in one sentence: \"create a repo and publish it to Home / github / work\" — folder, git, remote repo, push and a dashboard project",
 	"Fallback provider: on a long rate limit or an overload the run continues once on the backup instead of failing",

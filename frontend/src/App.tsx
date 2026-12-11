@@ -8191,7 +8191,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
               <>
                 <div className="nc-section-label">DeepSeek</div>
                 <label>
-                  Model
+                  <span>Model</span>
                   <select
                     value={deepseekModel}
                     onChange={(e) => {
@@ -8213,18 +8213,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   {modelsBusy.deepseek ? 'Обновление…' : 'Refresh models'}
                 </button>
                 <button type="button" className="nc-ghost" onClick={() => void refreshDeepSeekBalance()}>Refresh balance</button>
-                {modelsNotes.deepseek ? <SettingsHelp>{modelsNotes.deepseek}</SettingsHelp> : null}
-                {dsBalance && (
-                  <SettingsHelp>
+                {modelsNotes.deepseek ? <p className="nc-help">{modelsNotes.deepseek}</p> : null}
+                {dsBalance ? (
+                  <p className="nc-help">
                     {dsBalance.ok
                       ? `Баланс DeepSeek: доступно ${fmtBal(dsBalance.availableUsd)} (бонус ${fmtBal(dsBalance.grantedUsd)} + пополнение ${fmtBal(dsBalance.toppedUpUsd)})${dsBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`
                       : dsBalance.detail || 'Баланс недоступен через API'}
                     {' '}
                     <span title="platform.deepseek.com/usage">GET /user/balance</span>
-                  </SettingsHelp>
-                )}
+                  </p>
+                ) : null}
                 <label>
-                  API key
+                  <span>API key</span>
                   <input
                     type="password"
                     value={deepseekKey}
@@ -8232,22 +8232,19 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={deepseekKeySet ? '•••• set' : 'sk-...'}
                   />
                 </label>
-                <SettingsHelp>
+                {deepseekKeySet ? (
+                  <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('deepseek')}>Clear key</button>
+                ) : null}
+                <SettingsHelp title="Про ключ DeepSeek">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}, не в settings.json.
-                  {deepseekKeySet ? ' Сменить: вставьте новый и Save. ' : ' '}
-                  {deepseekKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('deepseek')}>Clear key</button> : null}
+                  Сменить: вставьте новый и Save settings.
                 </SettingsHelp>
               </>
             ) : activeProvider === 'openrouter' ? (
               <>
                 <div className="nc-section-label">OpenRouter</div>
-                <SettingsHelp>
-                  Prepaid: ключ на <code>openrouter.ai/keys</code>, баланс на{' '}
-                  <code>openrouter.ai/credits</code> (мин. ~$5). Суффикс <code>:floor</code> — самый дешёвый провайдер.
-                  Endpoint: <code>https://openrouter.ai/api/v1</code>.
-                </SettingsHelp>
                 <label>
-                  Категория
+                  <span>Категория</span>
                   <select value={orCategoryFilter} onChange={(e) => setOrCategoryFilter(e.target.value)}>
                     <option value="all">Все категории</option>
                     {openrouterGroups.map((g) => (
@@ -8258,7 +8255,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   </select>
                 </label>
                 <label>
-                  Model
+                  <span>Model</span>
                   <select
                     value={openrouterModel}
                     onChange={(e) => {
@@ -8307,10 +8304,16 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     openrouterTools[openrouterModel] ?? true,
                     '',
                   )
-                  return warn ? <SettingsHelp>{warn}</SettingsHelp> : null
+                  return warn ? <p className="nc-help">{warn}</p> : null
                 })()}
+                <SettingsHelp title="Про модели OpenRouter">
+                  Prepaid: ключ на <code>openrouter.ai/keys</code>, баланс на{' '}
+                  <code>openrouter.ai/credits</code> (мин. ~$5). Суффикс <code>:floor</code> — самый
+                  дешёвый провайдер. Список сгруппирован по категориям; для агента нужны модели с
+                  tool calling (обычно «Кодинг»). Стоимость — из <code>usage.cost</code>, когда есть.
+                </SettingsHelp>
                 <label>
-                  Custom model id
+                  <span>Custom model id</span>
                   <input
                     type="text"
                     value={openrouterModel}
@@ -8325,23 +8328,17 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.openrouter} onClick={() => void refreshOpenRouterModels({notify: true})}>
                   {modelsBusy.openrouter ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.openrouter ? <SettingsHelp>{modelsNotes.openrouter}</SettingsHelp> : null}
                 <button type="button" className="nc-ghost" onClick={() => void refreshOpenRouterBalance()}>Refresh balance</button>
-                {orBalance && (
-                  <SettingsHelp>
+                {modelsNotes.openrouter ? <p className="nc-help">{modelsNotes.openrouter}</p> : null}
+                {orBalance ? (
+                  <p className="nc-help">
                     {orBalance.ok
                       ? `Кредиты: ${fmtUsd(orBalance.availableUsd)} (${orBalance.detail})`
                       : orBalance.detail || 'Баланс недоступен через API'}
-                  </SettingsHelp>
-                )}
-                <SettingsHelp>
-                  Список из API сгруппирован по категориям (Кодинг / Рассуждения / Общие чаты / Картинки /
-                  Аудио / Видео). Для агента нужны модели с tool calling — обычно это группа «Кодинг»;
-                  медиа-модели в списке только для полноты, работать агентом они не могут.
-                  Стоимость берём из <code>usage.cost</code> ответа OpenRouter, когда есть.
-                </SettingsHelp>
+                  </p>
+                ) : null}
                 <label>
-                  API key
+                  <span>API key</span>
                   <input
                     type="password"
                     value={openrouterKey}
@@ -8349,20 +8346,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={openrouterKeySet ? '•••• set' : 'sk-or-v1-...'}
                   />
                 </label>
-                <SettingsHelp>
+                {openrouterKeySet ? (
+                  <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('openrouter')}>Clear key</button>
+                ) : null}
+                <SettingsHelp title="Про ключ OpenRouter">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
-                  {openrouterKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('openrouter')}>Clear key</button> : null}
                 </SettingsHelp>
               </>
             ) : activeProvider === 'qwen' ? (
               <>
                 <div className="nc-section-label">Qwen (DashScope)</div>
-                <SettingsHelp>
-                  Alibaba Cloud Model Studio / QwenCloud. OpenAI-совместимый{' '}
-                  <code>/compatible-mode/v1</code>, tool calling из коробки.
-                </SettingsHelp>
                 <label>
-                  Endpoint
+                  <span>Endpoint</span>
                   <select
                     value={qwenEndpoint}
                     onChange={(e) => {
@@ -8378,12 +8373,13 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     <option value="token-plan">Token Plan (QwenCloud)</option>
                   </select>
                 </label>
-                <SettingsHelp>
-                  Pay-as-you-go (<code>intl</code>/<code>cn</code>): ключ <code>sk-…</code> / <code>sk-ws-…</code> из Model Studio.
-                  Token Plan: ключ <code>sk-sp-…</code> из QwenCloud → API Keys — только с этим endpoint.
+                <SettingsHelp title="Про endpoint Qwen">
+                  Alibaba Cloud Model Studio / QwenCloud, OpenAI-совместимый <code>/compatible-mode/v1</code>.
+                  Pay-as-you-go (<code>intl</code>/<code>cn</code>): ключ <code>sk-…</code> / <code>sk-ws-…</code>.
+                  Token Plan: ключ <code>sk-sp-…</code> — только с этим endpoint.
                 </SettingsHelp>
                 <label>
-                  Model
+                  <span>Model</span>
                   <select
                     value={qwenModels.includes(qwenModel) ? qwenModel : qwenModel}
                     onChange={(e) => void applyModel(e.target.value)}
@@ -8394,7 +8390,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   </select>
                 </label>
                 <label>
-                  Custom model id
+                  <span>Custom model id</span>
                   <input
                     type="text"
                     value={qwenModel}
@@ -8409,14 +8405,14 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.qwen} onClick={() => void refreshQwenModels({notify: true})}>
                   {modelsBusy.qwen ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.qwen ? <SettingsHelp>{modelsNotes.qwen}</SettingsHelp> : null}
-                <SettingsHelp>
+                {modelsNotes.qwen ? <p className="nc-help">{modelsNotes.qwen}</p> : null}
+                <SettingsHelp title="Про модели Qwen">
                   Для агента нужны модели с tool calling (<code>qwen-max</code>, <code>qwen-plus</code>,{' '}
-                  <code>qwen-turbo</code>, <code>qwen3-coder-*</code>). Баланса через API нет — смотрите
-                  консоль Model Studio. Стоимость считаем по нашему тарифу (usage.cost DashScope не отдаёт).
+                  <code>qwen-turbo</code>, <code>qwen3-coder-*</code>). Баланса через API нет — консоль
+                  Model Studio. Стоимость по нашему тарифу (usage.cost DashScope не отдаёт).
                 </SettingsHelp>
                 <label>
-                  API key
+                  <span>API key</span>
                   <input
                     type="password"
                     value={qwenKey}
@@ -8424,22 +8420,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={qwenKeySet ? '•••• set' : (qwenEndpoint === 'token-plan' ? 'sk-sp-...' : 'sk-...')}
                   />
                 </label>
-                <SettingsHelp>
+                {qwenKeySet ? (
+                  <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('qwen')}>Clear key</button>
+                ) : null}
+                <SettingsHelp title="Про ключ Qwen">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
-                  {qwenKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('qwen')}>Clear key</button> : null}
                 </SettingsHelp>
               </>
             ) : activeProvider === 'kimi' ? (
               <>
                 <div className="nc-section-label">Kimi (Moonshot)</div>
-                <SettingsHelp>
-                  Global API: <code>https://api.moonshot.ai/v1</code>. Ключ — в{' '}
-                  <a href="https://platform.kimi.ai" target="_blank" rel="noreferrer">platform.kimi.ai</a>
-                  {' '}→ API Keys. OpenAI-совместимый Chat Completions; thinking через{' '}
-                  <code>reasoning_effort</code> / <code>reasoning_content</code>.
-                </SettingsHelp>
                 <label>
-                  Model
+                  <span>Model</span>
                   <select
                     value={kimiModels.includes(kimiModel) ? kimiModel : kimiModel}
                     onChange={(e) => void applyModel(e.target.value)}
@@ -8450,7 +8442,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   </select>
                 </label>
                 <label>
-                  Custom model id
+                  <span>Custom model id</span>
                   <input
                     type="text"
                     value={kimiModel}
@@ -8466,22 +8458,24 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   {modelsBusy.kimi ? 'Обновление…' : 'Refresh models'}
                 </button>
                 <button type="button" className="nc-ghost" onClick={() => void refreshKimiBalance()}>Refresh balance</button>
-                {modelsNotes.kimi ? <SettingsHelp>{modelsNotes.kimi}</SettingsHelp> : null}
-                {kimiBalance && (
-                  <SettingsHelp>
+                {modelsNotes.kimi ? <p className="nc-help">{modelsNotes.kimi}</p> : null}
+                {kimiBalance ? (
+                  <p className="nc-help">
                     {kimiBalance.ok
                       ? `Баланс Kimi: доступно ${fmtBal(kimiBalance.availableUsd)} (ваучер ${fmtBal(kimiBalance.voucherUsd)} + cash ${fmtBal(kimiBalance.cashUsd)})${kimiBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`
                       : kimiBalance.detail || 'Баланс недоступен через API'}
                     {' '}
                     <span title="platform.kimi.ai">GET /users/me/balance</span>
-                  </SettingsHelp>
-                )}
-                <SettingsHelp>
-                  По умолчанию <code>kimi-k3.1-pro</code> (1M контекст, vision, thinking always on).
-                  Highspeed — быстрее и дороже. Серия K2 для новых аккаунтов с 31.10.2026 недоступна.
+                  </p>
+                ) : null}
+                <SettingsHelp title="Про модели Kimi">
+                  Global API <code>https://api.moonshot.ai/v1</code>, ключ в{' '}
+                  <a href="https://platform.kimi.ai" target="_blank" rel="noreferrer">platform.kimi.ai</a>.
+                  По умолчанию <code>kimi-k3.1-pro</code> (1M контекст, vision, thinking). Highspeed —
+                  быстрее и дороже. Серия K2 для новых аккаунтов с 31.10.2026 недоступна.
                 </SettingsHelp>
                 <label>
-                  API key
+                  <span>API key</span>
                   <input
                     type="password"
                     value={kimiKey}
@@ -8489,22 +8483,18 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={kimiKeySet ? '•••• set' : 'sk-...'}
                   />
                 </label>
-                <SettingsHelp>
+                {kimiKeySet ? (
+                  <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('kimi')}>Clear key</button>
+                ) : null}
+                <SettingsHelp title="Про ключ Kimi">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
-                  {kimiKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('kimi')}>Clear key</button> : null}
                 </SettingsHelp>
               </>
             ) : activeProvider === 'yandex' ? (
               <>
                 <div className="nc-section-label">Yandex AI Studio</div>
-                <SettingsHelp>
-                  OpenAI-совместимый API: <code>https://ai.api.cloud.yandex.net/v1</code>.
-                  Нужны API-ключ сервисного аккаунта (scope <code>yc.ai.languageModels.execute</code>)
-                  и ID каталога (folder). Модель уходит как{' '}
-                  <code>gpt://&lt;folder&gt;/&lt;model&gt;/latest</code>.
-                </SettingsHelp>
                 <label>
-                  Folder ID
+                  <span>Folder ID</span>
                   <input
                     type="text"
                     value={yandexFolderId}
@@ -8517,8 +8507,13 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder="b1g…"
                   />
                 </label>
+                <SettingsHelp title="Про Yandex AI Studio">
+                  API <code>https://ai.api.cloud.yandex.net/v1</code>. Нужны API-ключ сервисного аккаунта
+                  (scope <code>yc.ai.languageModels.execute</code>) и ID каталога. Модель уходит как{' '}
+                  <code>gpt://&lt;folder&gt;/&lt;model&gt;/latest</code>.
+                </SettingsHelp>
                 <label>
-                  Model
+                  <span>Model</span>
                   <select
                     value={yandexModels.includes(yandexModel) ? yandexModel : yandexModel}
                     onChange={(e) => void applyModel(e.target.value)}
@@ -8529,7 +8524,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   </select>
                 </label>
                 <label>
-                  Custom model id
+                  <span>Custom model id</span>
                   <input
                     type="text"
                     value={yandexModel}
@@ -8544,14 +8539,13 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 <button type="button" className="nc-ghost" disabled={!!modelsBusy.yandex} onClick={() => void refreshYandexModels({notify: true})}>
                   {modelsBusy.yandex ? 'Обновление…' : 'Refresh models'}
                 </button>
-                {modelsNotes.yandex ? <SettingsHelp>{modelsNotes.yandex}</SettingsHelp> : null}
-                <SettingsHelp>
+                {modelsNotes.yandex ? <p className="nc-help">{modelsNotes.yandex}</p> : null}
+                <SettingsHelp title="Про модели Yandex">
                   Для агента удобны <code>yandexgpt</code> и <code>qwen3-235b-a22b-fp8</code> (tools).
-                  Баланса через API нет — смотрите биллинг Yandex Cloud. Стоимость считаем
-                  приблизительно в USD (usage.cost gateway не отдаёт).
+                  Баланса через API нет — биллинг Yandex Cloud. Стоимость приблизительно в USD.
                 </SettingsHelp>
                 <label>
-                  API key
+                  <span>API key</span>
                   <input
                     type="password"
                     value={yandexKey}
@@ -8559,9 +8553,11 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={yandexKeySet ? '•••• set' : 'AQVN…'}
                   />
                 </label>
-                <SettingsHelp>
+                {yandexKeySet ? (
+                  <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('yandex')}>Clear key</button>
+                ) : null}
+                <SettingsHelp title="Про ключ Yandex">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
-                  {yandexKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('yandex')}>Clear key</button> : null}
                 </SettingsHelp>
               </>
             ) : isLocalProvider(activeProvider) ? (
@@ -8975,14 +8971,16 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     placeholder={zaiKeySet ? '•••• set' : 'zai-...'}
                   />
                 </label>
+                {zaiKeySet ? (
+                  <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('zai')}>Clear key</button>
+                ) : null}
                 <SettingsHelp title="Про ключ Z.ai">
                   Ключ хранится в {secretsBackend || 'системном хранилище'}.
-                  {zaiKeySet ? <button type="button" className="nc-ghost" onClick={() => void clearProviderKey('zai')}>Clear key</button> : null}
                 </SettingsHelp>
               </>
             )}
             {appDataDir ? (
-              <SettingsHelp>
+              <SettingsHelp title="Каталог данных">
                 Данные приложения: <code>{appDataDir}</code>
                 <br />
                 Чаты: <code>chats</code>, архивы: <code>chat_archive</code>, настройки: <code>settings.json</code> (без API-ключей)
