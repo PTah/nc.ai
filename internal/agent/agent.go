@@ -1974,7 +1974,7 @@ func (r *Runner) execOne(ctx context.Context, call llm.ToolCall, emit EmitFunc) 
 		if !allow {
 			result := "DENIED by user. Do not retry the same dangerous action unless the user explicitly asks; explain what you intended."
 			if scopeReason != "" {
-				result = "DENIED by user: " + scopeReason + ". Работай только внутри текущего проекта; если нужно иначе — спроси разрешение явно."
+				result = "DENIED by user: " + scopeReason + ". Не повторяй выход за проект без явного разрешения пользователя; предложи другой путь или спроси снова."
 			}
 			emit(Event{Type: "tool_end", Name: name, Content: result, OK: false, CallID: call.ID})
 			return llm.ToolResultMessage(call.ID, result)

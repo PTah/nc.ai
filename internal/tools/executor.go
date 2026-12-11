@@ -913,19 +913,19 @@ var repoProp = map[string]any{"type": "string", "description": "Workspace folder
 
 func allToolSpecs() []llm.ToolSpec {
 	return []llm.ToolSpec{
-		fn("read_file", "Read a workspace file. Lines are numbered (N|text) — do not copy those numbers into patches. Optional start_line/end_line (1-based).", map[string]any{
+		fn("read_file", "Read a file. Lines are numbered (N|text) — do not copy those numbers into patches. Optional start_line/end_line (1-based). Prefer workspace-relative paths; absolute paths outside the project are allowed and may ask the user.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":       map[string]any{"type": "string", "description": "Existing relative path, e.g. internal/config/store.go"},
+				"path":       map[string]any{"type": "string", "description": "Relative (e.g. internal/config/store.go) or absolute (e.g. G:/LLM_Models/readme.txt)"},
 				"start_line": map[string]any{"type": "integer", "description": "Optional 1-based start line"},
 				"end_line":   map[string]any{"type": "integer", "description": "Optional 1-based end line (inclusive)"},
 			},
 			"required": []string{"path"},
 		}),
-		fn("write_file", "Create or overwrite a whole workspace file. Prefer apply_patch for small edits to save output tokens.", map[string]any{
+		fn("write_file", "Create or overwrite a whole file. Prefer apply_patch for small edits. Absolute paths outside the project ask for confirmation.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":        map[string]any{"type": "string"},
+				"path":        map[string]any{"type": "string", "description": "Relative or absolute path"},
 				"content":     map[string]any{"type": "string"},
 				"explanation": map[string]any{"type": "string", "description": "Short why, shown in the approval dialog"},
 			},
@@ -934,7 +934,7 @@ func allToolSpecs() []llm.ToolSpec {
 		fn("apply_patch", "Apply a precise edit to an existing file. Prefer this over write_file when changing part of a file. Provide old_string+new_string (exact match) OR a patch block with <<<<<<< SEARCH / ======= / >>>>>>> REPLACE.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":        map[string]any{"type": "string", "description": "Existing relative path"},
+				"path":        map[string]any{"type": "string", "description": "Relative or absolute path"},
 				"old_string":  map[string]any{"type": "string", "description": "Exact text to find (include enough context to be unique)"},
 				"new_string":  map[string]any{"type": "string", "description": "Replacement text (may be empty to delete)"},
 				"replace_all": map[string]any{"type": "boolean", "description": "Replace every occurrence (default false = exactly one match required)"},
@@ -942,27 +942,27 @@ func allToolSpecs() []llm.ToolSpec {
 			},
 			"required": []string{"path"},
 		}),
-		fn("delete_file", "Delete a workspace file or empty directory. Fails closed on path escape. Prefer this over rm in the shell.", map[string]any{
+		fn("delete_file", "Delete a file or empty directory. Prefer this over rm in the shell. Absolute paths outside the project ask for confirmation.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path":        map[string]any{"type": "string"},
+				"path":        map[string]any{"type": "string", "description": "Relative or absolute path"},
 				"explanation": map[string]any{"type": "string"},
 			},
 			"required": []string{"path"},
 		}),
-		fn("move_file", "Rename or move a workspace file (git mv when tracked). Fails if the destination exists.", map[string]any{
+		fn("move_file", "Rename or move a file (git mv when tracked). Fails if the destination exists. Absolute paths outside the project ask for confirmation.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"from":        map[string]any{"type": "string", "description": "Existing relative path"},
-				"to":          map[string]any{"type": "string", "description": "Destination relative path"},
+				"from":        map[string]any{"type": "string", "description": "Existing relative or absolute path"},
+				"to":          map[string]any{"type": "string", "description": "Destination relative or absolute path"},
 				"explanation": map[string]any{"type": "string"},
 			},
 			"required": []string{"from", "to"},
 		}),
-		fn("list_dir", "List directory entries", map[string]any{
+		fn("list_dir", "List directory entries. Prefer workspace-relative paths; absolute paths (e.g. G:/LLM_Models) are allowed and may ask the user when outside the project.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"path": map[string]any{"type": "string"},
+				"path": map[string]any{"type": "string", "description": "Relative or absolute directory path"},
 			},
 		}),
 		fn("find_files", "Fuzzy/filename search for paths (by name). Use before read_file when you know part of the filename.", map[string]any{
@@ -976,7 +976,7 @@ func allToolSpecs() []llm.ToolSpec {
 			"type": "object",
 			"properties": map[string]any{
 				"pattern":    map[string]any{"type": "string", "description": "Glob, e.g. **/*.go or internal/costing/*.go"},
-				"path":       map[string]any{"type": "string", "description": "Optional subdirectory to search under"},
+				"path":       map[string]any{"type": "string", "description": "Optional subdirectory (relative or absolute) to search under"},
 				"head_limit": map[string]any{"type": "integer", "description": "Max paths (default 80, max 200)"},
 			},
 			"required": []string{"pattern"},
@@ -985,7 +985,7 @@ func allToolSpecs() []llm.ToolSpec {
 			"type": "object",
 			"properties": map[string]any{
 				"query":          map[string]any{"type": "string", "description": "Regex, e.g. func\\s+Routes or foo\\.bar\\("},
-				"path":           map[string]any{"type": "string", "description": "Optional file or directory to search (workspace-relative)"},
+				"path":           map[string]any{"type": "string", "description": "Optional file or directory (relative or absolute)"},
 				"path_glob":      map[string]any{"type": "string", "description": "Optional glob against relative paths, e.g. **/*.go"},
 				"head_limit":     map[string]any{"type": "integer", "description": "Max matches (default 50, max 200)"},
 				"context":        map[string]any{"type": "integer", "description": "Lines before/after (like rg -C, 0-10)"},

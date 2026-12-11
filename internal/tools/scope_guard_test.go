@@ -2,6 +2,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -81,6 +82,37 @@ func TestCheckCommandScope(t *testing.T) {
 			t.Errorf("%s: путь %q, ожидали %q", c.name, got.What, c.what)
 		}
 	}
+}
+
+func TestFileToolScopeIssue(t *testing.T) {
+	wd, _ := os.Getwd()
+	root := filepath.Join(filepath.VolumeName(wd)+string(filepath.Separator), "ncai-scope-test", "project")
+	elsewhere := filepath.Join(filepath.VolumeName(wd)+string(filepath.Separator), "ncai-scope-test", "downloads")
+	r := &Registry{WSRoot: root}
+
+	if issue := r.CommandScopeIssue("list_dir", `{"path":"src"}`); issue != nil {
+		t.Fatalf("relative inside: %+v", issue)
+	}
+	issue := r.CommandScopeIssue("list_dir", `{"path":`+jsonQuote(elsewhere)+`}`)
+	if issue == nil || issue.Reason != "вне проекта" {
+		t.Fatalf("abs outside list_dir: %+v", issue)
+	}
+	if issue.Mutating {
+		t.Fatal("list_dir must not be mutating")
+	}
+	issue = r.CommandScopeIssue("write_file", `{"path":`+jsonQuote(elsewhere+`\x.txt`)+`,"content":"x"}`)
+	if issue == nil || !issue.Mutating {
+		t.Fatalf("write outside must be mutating: %+v", issue)
+	}
+	issue = r.CommandScopeIssue("read_file", `{"path":"C:\\Windows\\System32\\drivers\\etc\\hosts"}`)
+	if runtime.GOOS == "windows" && issue != nil {
+		t.Fatalf("system read should skip confirm: %+v", issue)
+	}
+}
+
+func jsonQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 // Свой проект упоминать можно, даже если это подпапка; временный каталог — тоже.

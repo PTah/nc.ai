@@ -149,6 +149,42 @@ func TestResolveBlocksEscape(t *testing.T) {
 	}
 }
 
+func TestResolveAllowsAbsolute(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	got, err := m.Resolve(dir)
+	if err != nil {
+		t.Fatalf("Resolve(abs): %v", err)
+	}
+	if filepath.Clean(got) != filepath.Clean(dir) {
+		t.Fatalf("Resolve(abs) = %q, want %q", got, dir)
+	}
+}
+
+func TestListDirAbsolute(t *testing.T) {
+	m, _ := newTestManager(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := m.ListDir(dir)
+	if err != nil {
+		t.Fatalf("ListDir(abs): %v", err)
+	}
+	found := false
+	for _, e := range entries {
+		if e.Name == "a.txt" {
+			found = true
+			if !strings.Contains(filepath.ToSlash(e.Path), "a.txt") {
+				t.Fatalf("child Path should be absolute-ish: %q", e.Path)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing a.txt in %+v", entries)
+	}
+}
+
 func TestWriteReadRoundTrip(t *testing.T) {
 	m, root := newTestManager(t)
 

@@ -43,22 +43,47 @@ func (i *ScopeIssue) Text() string {
 
 // CommandScopeIssue проверяет аргументы инструмента на выход за границы проекта.
 // nil — всё в пределах рабочей папки, подтверждение не нужно.
+//
+// run_terminal — пути в тексте команды; file-tools — поля path/from/to.
 func (r *Registry) CommandScopeIssue(name, argsJSON string) *ScopeIssue {
 	if r == nil {
 		return nil
 	}
+	roots := r.scopeRoots()
+	if len(roots) == 0 {
+		return nil
+	}
+	others := r.otherProjectRoots(roots)
+
 	switch name {
 	case "run_terminal", "command_status":
+		var args struct {
+			Command string `json:"command"`
+			Cwd     string `json:"cwd"`
+		}
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			return nil
+		}
+		cwd := roots[0]
+		if rel := strings.TrimSpace(args.Cwd); rel != "" {
+			cwd = filepath.Join(roots[0], rel)
+			if r.WS != nil {
+				if full, err := r.ws().Resolve(rel); err == nil {
+					cwd = full
+				}
+			}
+		}
+		return checkCommandScopeRoots(roots, others, cwd, args.Command)
+	case "read_file", "list_dir", "write_file", "apply_patch", "delete_file", "glob", "grep":
+		return r.fileToolScopeIssue(name, argsJSON, roots, others)
+	case "move_file":
+		return r.moveFileScopeIssue(argsJSON, roots, others)
 	default:
 		return nil
 	}
-	var args struct {
-		Command string `json:"command"`
-		Cwd     string `json:"cwd"`
-	}
-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-		return nil
-	}
+}
+
+func (r *Registry) scopeRoots() []string {
 	var roots []string
 	if r.WS != nil {
 		roots = r.ws().Roots()
@@ -70,20 +95,71 @@ func (r *Registry) CommandScopeIssue(name, argsJSON string) *ScopeIssue {
 			roots = []string{wd}
 		}
 	}
-	if len(roots) == 0 {
+	return roots
+}
+
+// fileToolMutating — запись/удаление через file-tools (чтение — нет).
+func fileToolMutating(name string) bool {
+	switch name {
+	case "write_file", "apply_patch", "delete_file", "move_file":
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *Registry) fileToolScopeIssue(name, argsJSON string, roots, others []string) *ScopeIssue {
+	var args map[string]any
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 		return nil
 	}
-	cwd := roots[0]
-	if rel := strings.TrimSpace(args.Cwd); rel != "" {
-		cwd = filepath.Join(roots[0], rel)
-		if r.WS != nil {
-			// Имя папки рабочего пространства («api/src») разворачивается в её путь.
-			if full, err := r.ws().Resolve(rel); err == nil {
-				cwd = full
-			}
+	raw, _ := args["path"].(string)
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	return pathScopeIssue(raw, roots, others, fileToolMutating(name))
+}
+
+func (r *Registry) moveFileScopeIssue(argsJSON string, roots, others []string) *ScopeIssue {
+	var args struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+		return nil
+	}
+	if issue := pathScopeIssue(args.From, roots, others, true); issue != nil {
+		return issue
+	}
+	return pathScopeIssue(args.To, roots, others, true)
+}
+
+// pathScopeIssue — один путь file-tool'а: относительный внутри корней ок;
+// абсолютный снаружи — «вне проекта» / «другой проект».
+func pathScopeIssue(raw string, roots, others []string, mutating bool) *ScopeIssue {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	resolved := absClean(resolvePath(raw, roots[0]))
+	if resolved == "" {
+		return nil
+	}
+	// Относительный путь без .. обычно Resolve держит в корне; если после
+	// join всё ещё внутри — ок. Абсолютный вне корней — scope.
+	if insideAny(resolved, roots) {
+		return nil
+	}
+	// Как у терминала: системные/temp читать можно без диалога.
+	if systemOrTemp(resolved) && !mutating {
+		return nil
+	}
+	for _, other := range others {
+		if other = absClean(other); other != "" && inside(resolved, other) {
+			return &ScopeIssue{Reason: "другой проект", What: other, Path: resolved, Mutating: mutating}
 		}
 	}
-	return checkCommandScopeRoots(roots, r.otherProjectRoots(roots), cwd, args.Command)
+	return &ScopeIssue{Reason: "вне проекта", What: resolved, Path: resolved, Mutating: mutating}
 }
 
 // otherProjectRoots — папки других проектов, известных приложению (без папок

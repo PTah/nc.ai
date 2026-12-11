@@ -90,6 +90,11 @@ func (m *Manager) Glob(pattern, searchDir string, limit int) ([]string, error) {
 		limit = 200
 	}
 
+	// Абсолютный searchDir — обход только этой папки (вне workspace).
+	if abs, ok := tryAbsolute(searchDir); ok {
+		return m.globAbsolute(pattern, abs, limit)
+	}
+
 	// A searchDir pins the walk to one root (possibly a virtual root name).
 	walkEntries := entries
 	rest := ""
@@ -143,6 +148,50 @@ func (m *Manager) Glob(pattern, searchDir string, limit int) ([]string, error) {
 		if err != nil && err != errSearchLimit {
 			return nil, err
 		}
+	}
+	sort.Strings(out)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (m *Manager) globAbsolute(pattern, absRoot string, limit int) ([]string, error) {
+	st, err := os.Stat(absRoot)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir() {
+		display := filepath.ToSlash(absRoot)
+		if matchPathGlob(pattern, display) || matchPathGlob(pattern, filepath.Base(absRoot)) {
+			return []string{display}, nil
+		}
+		return nil, nil
+	}
+	var out []string
+	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if ignoredName(d.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		display := filepath.ToSlash(path)
+		rel, _ := filepath.Rel(absRoot, path)
+		if !matchPathGlob(pattern, display) && !matchPathGlob(pattern, filepath.ToSlash(rel)) {
+			return nil
+		}
+		out = append(out, display)
+		if len(out) >= 500 {
+			return errSearchLimit
+		}
+		return nil
+	})
+	if err != nil && err != errSearchLimit {
+		return nil, err
 	}
 	sort.Strings(out)
 	if len(out) > limit {
@@ -208,6 +257,41 @@ func (m *Manager) Grep(opts GrepOptions) ([]GrepHit, error) {
 	var hits []GrepHit
 	walkEntries := entries
 	rest := ""
+	if abs, ok := tryAbsolute(opts.Path); ok {
+		st, err := os.Stat(abs)
+		if err != nil {
+			return nil, fmt.Errorf("grep path: %w", err)
+		}
+		display := filepath.ToSlash(abs)
+		if !st.IsDir() {
+			if opts.PathGlob != "" && !matchPathGlob(opts.PathGlob, display) {
+				return nil, nil
+			}
+			grepOneFile(&hits, abs, display, re, opts, before, after, limit)
+			return hits, nil
+		}
+		err = filepath.WalkDir(abs, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				if d != nil && d.IsDir() && ignoredName(d.Name()) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			disp := filepath.ToSlash(path)
+			if opts.PathGlob != "" && !matchPathGlob(opts.PathGlob, disp) {
+				return nil
+			}
+			grepOneFile(&hits, path, disp, re, opts, before, after, limit)
+			if len(hits) >= limit {
+				return errSearchLimit
+			}
+			return nil
+		})
+		if err != nil && err != errSearchLimit {
+			return nil, err
+		}
+		return hits, nil
+	}
 	if strings.TrimSpace(opts.Path) != "" && strings.TrimSpace(opts.Path) != "." {
 		e, r, err := m.resolveRoot(opts.Path)
 		if err != nil {

@@ -396,9 +396,28 @@ func (m *Manager) FolderFor(name string) (Folder, error) {
 	return Folder{}, fmt.Errorf("папка %q не найдена в рабочем пространстве; доступные: %s", name, strings.Join(names, ", "))
 }
 
+// tryAbsolute — абсолютный путь на диске (G:\…, /home/…, \\server\share).
+// Раньше Resolve их отвергал; теперь file-tools могут ходить наружу после
+// подтверждения scope (см. tools.CommandScopeIssue).
+func tryAbsolute(p string) (string, bool) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return "", false
+	}
+	p = filepath.FromSlash(p)
+	if !filepath.IsAbs(p) {
+		return "", false
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	return filepath.Clean(p), true
+}
+
 // resolveRoot maps a workspace-relative path to (physical root, remainder).
 // rel may start with a root's virtual name; otherwise the first root that
 // contains rel wins, and unknown paths default to the primary root.
+// Absolute paths are not handled here — callers use tryAbsolute / Resolve.
 func (m *Manager) resolveRoot(rel string) (rootEntry, string, error) {
 	entries := m.rootEntries()
 	empty := rootEntry{}
@@ -414,7 +433,11 @@ func (m *Manager) resolveRoot(rel string) (rootEntry, string, error) {
 		}
 		return entries[0], "", nil
 	}
-	if filepath.IsAbs(clean) || strings.HasPrefix(clean, "/") {
+	if _, ok := tryAbsolute(clean); ok {
+		return empty, "", fmt.Errorf("path escapes workspace: %s", rel)
+	}
+	// POSIX-style absolute without volume (legacy reject for relative resolver).
+	if strings.HasPrefix(clean, "/") {
 		return empty, "", fmt.Errorf("path escapes workspace: %s", rel)
 	}
 	clean = filepath.Clean(strings.ReplaceAll(clean, "\\", "/"))
@@ -707,6 +730,9 @@ func (m *Manager) Close(path string) (*Project, error) {
 }
 
 func (m *Manager) Resolve(rel string) (string, error) {
+	if abs, ok := tryAbsolute(rel); ok {
+		return abs, nil
+	}
 	e, rest, err := m.resolveRoot(rel)
 	if err != nil {
 		return "", err
@@ -742,6 +768,9 @@ func (m *Manager) ListDir(rel string) ([]Entry, error) {
 			return out, nil
 		}
 	}
+	if abs, ok := tryAbsolute(rel); ok {
+		return listDirAbsolute(abs)
+	}
 	e, rest, err := m.resolveRoot(rel)
 	if err != nil {
 		return nil, err
@@ -766,6 +795,23 @@ func (m *Manager) ListDir(rel string) ([]Entry, error) {
 			Path:  m.displayRel(e, relChild),
 			IsDir: it.IsDir(),
 		})
+	}
+	return out, nil
+}
+
+func listDirAbsolute(full string) ([]Entry, error) {
+	items, err := os.ReadDir(full)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(items))
+	for _, it := range items {
+		name := it.Name()
+		if ignoredName(name) {
+			continue
+		}
+		child := filepath.ToSlash(filepath.Join(full, name))
+		out = append(out, Entry{Name: name, Path: child, IsDir: it.IsDir()})
 	}
 	return out, nil
 }
