@@ -6,6 +6,7 @@
 // Edited by nc.ai 1.1.18 on new-admin-pc 2026-11-12 10:26:51
 // Edited by nc.ai 1.2.10 on Papasha 2026-11-14 11:17:11
 // Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:43:03
+// Edited by nc.ai 1.3.4 on Papasha 2026-12-20 14:03:57
 package agent
 
 import (
@@ -1127,6 +1128,9 @@ func isTransientError(err error) bool {
 		"connection reset", "no such host", "i/o timeout", "dial tcp", "read tcp",
 		"write tcp", "eof", "context deadline exceeded", "connection was forcibly closed",
 		"server misbehaving", "temporary failure",
+		// HTTP/2: сервер закрыл соединение кадром GOAWAY посреди потока (в т.ч. NO_ERROR) —
+		// это обрыв связи, а не отказ провайдера: лечится повтором, как обычный reset.
+		"goaway",
 		// provider-side transient states
 		"перегружена", "лимит запросов", "позднее", "rate limit",
 		"temporarily unavailable", "недоступен", "overloaded",
