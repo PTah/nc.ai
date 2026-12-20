@@ -1134,6 +1134,35 @@ function fmtWallets(wallets: BalanceWallet[]): string {
   return wallets.map((w) => fmtBal(w.available, w.currency)).join(' + ')
 }
 
+/** Расшифровка «бонус / пополнение» без дублей: бонус — только когда он есть,
+ *  пополнение — только когда оно не равно доступному (значит, есть бонус) либо
+ *  меньше 1 (тогда это предупреждение о скорой остановке). */
+function balDetail(wallets: BalanceWallet[]) {
+  const hasBonus = (w: BalanceWallet) => w.granted >= 0.005
+  const hasTopup = (w: BalanceWallet) => Math.abs(w.available - w.toppedUp) >= 0.005 || w.toppedUp < 1
+  return wallets
+    .filter((w) => hasBonus(w) || hasTopup(w))
+    .map((w) => (
+      <span key={w.currency}>
+        <span className="nc-cost-sep">·</span>
+        {hasBonus(w) && (
+          <span title={`${w.currency}: бонус — подарочные средства DeepSeek, тратятся первыми`}>бонус {fmtBal(w.granted, w.currency)}</span>
+        )}
+        {hasBonus(w) && hasTopup(w) && <span className="nc-cost-sep"> + </span>}
+        {hasTopup(w) && (
+          <span
+            className={w.toppedUp < 1 ? 'nc-bal-low' : ''}
+            title={w.toppedUp < 1
+              ? `${w.currency}: пополнение меньше 1 — бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)}, работа скоро остановится`
+              : `${w.currency}: пополнение — оплаченные вами средства`}
+          >
+            пополнение {fmtBal(w.toppedUp, w.currency)}
+          </span>
+        )}
+      </span>
+    ))
+}
+
 function cacheHitPct(hit: number, miss: number): number | null {
   const h = Math.max(0, hit || 0)
   const m = Math.max(0, miss || 0)
@@ -7081,33 +7110,9 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                           {/* На узком экране расшифровка прячется (CSS .nc-cost-bal-detail):
                               иначе полоса не влезает в строку и шапка становится трёхстрочной. */}
                           <span className="nc-cost-bal-detail">
-                            {usage.balances.length > 0
-                              ? usage.balances.map((w) => (
-                                <span key={w.currency}>
-                                  <span className="nc-cost-sep">·</span>
-                                  <span
-                                    className={w.toppedUp < 1 ? 'nc-bal-low' : ''}
-                                    title={w.toppedUp < 1
-                                      ? `${w.currency}: пополнение меньше 1 — бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)}, работа скоро остановится`
-                                      : `${w.currency}: бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)}`}
-                                  >
-                                    пополнение {fmtBal(w.toppedUp, w.currency)}
-                                  </span>
-                                </span>
-                              ))
-                              : (
-                                <>
-                                  <span className="nc-cost-sep">·</span>
-                                  <span title="Бонус — бесплатные средства от DeepSeek, тратятся первыми">бонус {fmtBal(usage.balanceGranted)}</span>
-                                  <span className="nc-cost-sep">·</span>
-                                  <span
-                                    className={usage.balanceToppedUp < 1 ? 'nc-bal-low' : ''}
-                                    title={usage.balanceToppedUp < 1 ? 'Пополнение меньше $1 — работа скоро остановится' : 'Пополнение — оплаченные вами средства'}
-                                  >
-                                    пополнение {fmtBal(usage.balanceToppedUp)}
-                                  </span>
-                                </>
-                              )}
+                            {balDetail(usage.balances.length > 0
+                              ? usage.balances
+                              : [{ currency: 'USD', available: usage.balanceUsd, granted: usage.balanceGranted, toppedUp: usage.balanceToppedUp }])}
                           </span>
                         </>
                       )
