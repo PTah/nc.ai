@@ -12,10 +12,10 @@
 Linux. Для Windows работает PowerShell Remoting (WinRM, порт 5985):
 
 - **Обращаться по FQDN, а не по IP.** По IP клиент вынужден идти NTLM (`NtLmSsp`) и требует
-  `TrustedHosts`; по полному имени (`host.b26.kalinamall.ru`) — Kerberos, `TrustedHosts` не нужен,
+  `TrustedHosts`; по полному имени (`host.b26.example.com`) — Kerberos, `TrustedHosts` не нужен,
   вид входа в журнале чище (один `Kerberos`, без леса `NtLmSsp`).
 - Явные креды обязательны, если текущая учётка не в домене или хост не резолвится:
-  `New-PSSession -ComputerName host.b26.kalinamall.ru -Credential (Get-Credential)`.
+  `New-PSSession -ComputerName host.b26.example.com -Credential (Get-Credential)`.
 - Одна `PSSession` на хост, команды — `Invoke-Command -Session $s`. Проверено (2026-11-12):
   10 команд внутри одной сессии дают **0** новых записей 4624, а 10 отдельных
   `Invoke-Command -ComputerName` — **41** (см. `docs/security-review.md`, раздел «Проверка 4624»).

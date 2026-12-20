@@ -1,3 +1,4 @@
+// Edited by nc.ai 1.3.4 on Papasha 2026-12-20 13:56:16
 export namespace agent {
 	
 	export class Attachment {
@@ -358,6 +359,7 @@ export namespace deepseek {
 	    grantedUsd: number;
 	    toppedUpUsd: number;
 	    currency: string;
+	    balances: CurrencyBalance[];
 	    isAvailable: boolean;
 	    source: string;
 	    detail: string;
@@ -373,9 +375,46 @@ export namespace deepseek {
 	        this.grantedUsd = source["grantedUsd"];
 	        this.toppedUpUsd = source["toppedUpUsd"];
 	        this.currency = source["currency"];
+	        this.balances = this.convertValues(source["balances"], CurrencyBalance);
 	        this.isAvailable = source["isAvailable"];
 	        this.source = source["source"];
 	        this.detail = source["detail"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CurrencyBalance {
+	    currency: string;
+	    available: number;
+	    granted: number;
+	    toppedUp: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CurrencyBalance(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currency = source["currency"];
+	        this.available = source["available"];
+	        this.granted = source["granted"];
+	        this.toppedUp = source["toppedUp"];
 	    }
 	}
 
@@ -568,6 +607,24 @@ export namespace llm {
 
 export namespace main {
 	
+	export class BalanceWallet {
+	    currency: string;
+	    available: number;
+	    granted: number;
+	    toppedUp: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new BalanceWallet(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currency = source["currency"];
+	        this.available = source["available"];
+	        this.granted = source["granted"];
+	        this.toppedUp = source["toppedUp"];
+	    }
+	}
 	export class ChatTranscript {
 	    sessionId: string;
 	    project: string;
@@ -675,6 +732,7 @@ export namespace main {
 	    balanceDetail: string;
 	    balanceToppedUp: number;
 	    balanceGranted: number;
+	    balances: BalanceWallet[];
 	
 	    static createFrom(source: any = {}) {
 	        return new UsageStats(source);
@@ -698,7 +756,26 @@ export namespace main {
 	        this.balanceDetail = source["balanceDetail"];
 	        this.balanceToppedUp = source["balanceToppedUp"];
 	        this.balanceGranted = source["balanceGranted"];
+	        this.balances = this.convertValues(source["balances"], BalanceWallet);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class WelcomeInfo {
 	    show: boolean;

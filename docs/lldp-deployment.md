@@ -8,14 +8,14 @@
 
 ## Шара
 
-`\\heap.kalinamall.ru\dc-share` (HEAP, Synology; «Share for domain policies»).
+`\\heap.example.com\dc-share` (HEAP, Synology; «Share for domain policies»).
 
 | Кто | Права |
 |---|---|
 | Администраторы домена | чтение/запись |
-| `B26\Компьютеры домена` | только чтение |
+| `CONTOSO\Компьютеры домена` | только чтение |
 
-Пакет лежит в корне: `\\heap.kalinamall.ru\dc-share\WinLLDPService-x64.msi` (700416 байт).
+Пакет лежит в корне: `\\heap.example.com\dc-share\WinLLDPService-x64.msi` (700416 байт).
 
 ## Как развёрнуто
 
@@ -41,8 +41,8 @@ GPMC-командлеты (`Get-GPO`, `Set-GPPermissions`) из сессии о�
    ```bat
    @echo off
    sc query WinLLDPService >nul 2>&1 && exit /b 0
-   if not exist "\\heap.kalinamall.ru\dc-share\WinLLDPService-x64.msi" exit /b 0
-   msiexec /i "\\heap.kalinamall.ru\dc-share\WinLLDPService-x64.msi" /qn /norestart
+   if not exist "\\heap.example.com\dc-share\WinLLDPService-x64.msi" exit /b 0
+   msiexec /i "\\heap.example.com\dc-share\WinLLDPService-x64.msi" /qn /norestart
    ```
 
    Установка идёт при **загрузке** (startup script), не по `gpupdate`.
@@ -52,8 +52,8 @@ GPMC-командлеты (`Get-GPO`, `Set-GPPermissions`) из сессии о�
 
 - GPO видна в `gpresult /r /scope:computer` → применяется.
 - Чтение шары из контекста **SYSTEM** (как у стартового скрипта):
-  `dir \\heap.kalinamall.ru\dc-share` → в списке `WinLLDPService-x64.msi`.
-- Установка через шару: `msiexec /i \\heap.kalinamall.ru\dc-share\WinLLDPService-x64.msi /qn` →
+  `dir \\heap.example.com\dc-share` → в списке `WinLLDPService-x64.msi`.
+- Установка через шару: `msiexec /i \\heap.example.com\dc-share\WinLLDPService-x64.msi /qn` →
   служба `WinLLDPService` в состоянии **RUNNING**.
 
 Замечание по диагностике: доступ к шаре **не** проверять из WinRM-сессии — там сетевой
@@ -71,7 +71,7 @@ GPMC-командлеты (`Get-GPO`, `Set-GPPermissions`) из сессии о�
 
 - Вернуть старую GPO: AD `flags` = 0 (вернётся зависание `gpupdate` — сначала починить источник).
 - Удалить новую: снять линк с корня домена и удалить объект
-  `CN={2584B3A1-5C65-408A-B209-F30E1964B84D},CN=Policies,CN=System,DC=b26,DC=kalinamall,DC=ru`
+  `CN={2584B3A1-5C65-408A-B209-F30E1964B84D},CN=Policies,CN=System,DC=b26,DC=example,DC=ru`
   вместе с папкой `C:\Windows\SYSVOL\domain\Policies\{2584B3A1-…}`.
 - На уже установленных машинах: `msiexec /x {ProductCode}` или удаление «WinLLDPService» из
   «Программы и компоненты».

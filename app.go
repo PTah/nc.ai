@@ -1947,6 +1947,16 @@ func (a *App) WriteCursorRule(absPath, content string) error {
 	return nil
 }
 
+// BalanceWallet is one currency wallet of the active provider (USD, CNY).
+// DeepSeek answers /user/balance with both at once, and the UI shows both:
+// a yuan top-up must be visible even when the dollar wallet is near zero.
+type BalanceWallet struct {
+	Currency  string  `json:"currency"`
+	Available float64 `json:"available"`
+	Granted   float64 `json:"granted"`
+	ToppedUp  float64 `json:"toppedUp"`
+}
+
 // UsageStats is the top-bar spend counter (active provider all-time + active chat).
 // Typed struct (not map[string]any) so Wails/WebKit on macOS reliably
 // delivers numeric fields to the frontend.
@@ -1962,11 +1972,12 @@ type UsageStats struct {
 	ChatOutputTokens    int     `json:"chatOutputTokens"`
 	ChatCacheHitTokens  int     `json:"chatCacheHitTokens"`
 	ChatCacheMissTokens int     `json:"chatCacheMissTokens"`
-	BalanceOk           bool    `json:"balanceOk"`
-	BalanceUsd          float64 `json:"balanceUsd"`
-	BalanceDetail       string  `json:"balanceDetail"`
-	BalanceToppedUp     float64 `json:"balanceToppedUp"`
-	BalanceGranted      float64 `json:"balanceGranted"`
+	BalanceOk           bool            `json:"balanceOk"`
+	BalanceUsd          float64         `json:"balanceUsd"`
+	BalanceDetail       string          `json:"balanceDetail"`
+	BalanceToppedUp     float64         `json:"balanceToppedUp"`
+	BalanceGranted      float64         `json:"balanceGranted"`
+	Balances            []BalanceWallet `json:"balances"`
 }
 
 // GetUsageStats returns spend for the active provider plus the active chat spend.
@@ -2006,6 +2017,7 @@ func (a *App) GetUsageStats() UsageStats {
 		outStats.BalanceDetail = bal.Detail
 		outStats.BalanceToppedUp = bal.ToppedUpUSD
 		outStats.BalanceGranted = bal.GrantedUSD
+		outStats.Balances = dsWallets(bal)
 	}
 	if provider == config.ProviderKimi {
 		a.kimiBalMu.Lock()
@@ -3177,8 +3189,12 @@ func (a *App) GetDeepSeekBalance() deepseek.AccountBalance {
 	// шапку никто не читал (инцидент 13.10.2026: баланс ушёл в ноль, а в логе
 	// об этом не было ни строки).
 	if bal.Source == "balance" {
-		a.logAgentLine(fmt.Sprintf("balance total=%.4f grant=%.4f topup=%.4f available=%t",
-			bal.AvailableUSD, bal.GrantedUSD, bal.ToppedUpUSD, bal.IsAvailable))
+		parts := make([]string, 0, len(bal.Wallets()))
+		for _, w := range bal.Wallets() {
+			parts = append(parts, fmt.Sprintf("%s total=%.4f grant=%.4f topup=%.4f",
+				w.Currency, w.Available, w.Granted, w.ToppedUp))
+		}
+		a.logAgentLine(fmt.Sprintf("balance %s available=%t", strings.Join(parts, " | "), bal.IsAvailable))
 	}
 	a.dsBalMu.Lock()
 	a.dsBal = bal
@@ -5291,8 +5307,8 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 		a.dsBalMu.Lock()
 		bal := a.dsBal
 		a.dsBalMu.Unlock()
-		if bal.OK && bal.ToppedUpUSD < 1 {
-			a.appendMCPNotice(sid, "⚠️ Пополнение DeepSeek меньше $1 — ответ может оборваться, если баланс кончится. Пополните счёт.")
+		if bal.OK && !bal.HasToppedUp(1) {
+			a.appendMCPNotice(sid, "⚠️ Пополнение DeepSeek меньше 1 на всех кошельках (USD и CNY) — ответ может оборваться, если баланс кончится. Пополните счёт.")
 		}
 	}
 	if a.cfg.Provider() == config.ProviderKimi {
@@ -5377,12 +5393,12 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 				chatCost, chatIn, chatOut, chatHit, chatMiss = sess.ProviderUsage(provider)
 			}
 		}
-		balOK, balUSD, balDetail := a.usageBalanceSnapshot(provider)
+		balOK, balUSD, balDetail, balWallets := a.usageBalanceSnapshot(provider)
 		a.emitRun(sid, runID, agent.Event{Type: "usage", Content: usagePayload(
 			provider,
 			baseCost+costUSD, baseIn+inTokens, baseOut+outTokens, baseHit+cacheHit, baseMiss+cacheMiss,
 			chatCost+costUSD, chatIn+inTokens, chatOut+outTokens, chatHit+cacheHit, chatMiss+cacheMiss,
-			balOK, balUSD, balDetail,
+			balOK, balUSD, balDetail, balWallets,
 		)})
 	}
 
@@ -5510,19 +5526,37 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 				chatCost, chatIn, chatOut, chatHit, chatMiss = sess.ProviderUsage(provider)
 			}
 		}
-		balOK, balUSD, balDetail := a.usageBalanceSnapshot(provider)
+		balOK, balUSD, balDetail, balWallets := a.usageBalanceSnapshot(provider)
 		a.emitRun(sid, runID, agent.Event{Type: "usage", Content: usagePayload(
 			provider,
 			totCost, totIn, totOut, totHit, totMiss,
 			chatCost, chatIn, chatOut, chatHit, chatMiss,
-			balOK, balUSD, balDetail,
+			balOK, balUSD, balDetail, balWallets,
 		)})
 		a.emitRun(sid, runID, agent.Event{Type: "persist", Content: "1"})
 	}()
 	return nil
 }
 
-func usagePayload(provider string, totalCost float64, totalIn, totalOut, totalHit, totalMiss int, chatCost float64, chatIn, chatOut, chatHit, chatMiss int, balOK bool, balUSD float64, balDetail string) string {
+// dsWallets lists DeepSeek wallets per currency (USD and CNY) for the UI.
+func dsWallets(bal deepseek.AccountBalance) []BalanceWallet {
+	if !bal.OK {
+		return nil
+	}
+	src := bal.Wallets()
+	out := make([]BalanceWallet, 0, len(src))
+	for _, w := range src {
+		out = append(out, BalanceWallet{
+			Currency:  w.Currency,
+			Available: w.Available,
+			Granted:   w.Granted,
+			ToppedUp:  w.ToppedUp,
+		})
+	}
+	return out
+}
+
+func usagePayload(provider string, totalCost float64, totalIn, totalOut, totalHit, totalMiss int, chatCost float64, chatIn, chatOut, chatHit, chatMiss int, balOK bool, balUSD float64, balDetail string, balWallets []BalanceWallet) string {
 	b, _ := json.Marshal(map[string]any{
 		"provider":            provider,
 		"costUsd":             totalCost,
@@ -5538,34 +5572,35 @@ func usagePayload(provider string, totalCost float64, totalIn, totalOut, totalHi
 		"balanceOk":           balOK,
 		"balanceUsd":          balUSD,
 		"balanceDetail":       balDetail,
+		"balances":            balWallets,
 	})
 	return string(b)
 }
 
-func (a *App) usageBalanceSnapshot(provider string) (ok bool, usd float64, detail string) {
+func (a *App) usageBalanceSnapshot(provider string) (ok bool, usd float64, detail string, wallets []BalanceWallet) {
 	switch provider {
 	case config.ProviderZAI:
 		a.zaiBalMu.Lock()
 		bal := a.zaiBal
 		a.zaiBalMu.Unlock()
-		return bal.OK, bal.AvailableUSD, bal.Detail
+		return bal.OK, bal.AvailableUSD, bal.Detail, nil
 	case config.ProviderOpenRouter:
 		a.orBalMu.Lock()
 		bal := a.orBal
 		a.orBalMu.Unlock()
-		return bal.OK, bal.AvailableUSD, bal.Detail
+		return bal.OK, bal.AvailableUSD, bal.Detail, nil
 	case config.ProviderDeepSeek:
 		a.dsBalMu.Lock()
 		bal := a.dsBal
 		a.dsBalMu.Unlock()
-		return bal.OK, bal.AvailableUSD, bal.Detail
+		return bal.OK, bal.AvailableUSD, bal.Detail, dsWallets(bal)
 	case config.ProviderKimi:
 		a.kimiBalMu.Lock()
 		bal := a.kimiBal
 		a.kimiBalMu.Unlock()
-		return bal.OK, bal.AvailableUSD, bal.Detail
+		return bal.OK, bal.AvailableUSD, bal.Detail, nil
 	default:
-		return false, 0, ""
+		return false, 0, "", nil
 	}
 }
 

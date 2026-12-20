@@ -27,6 +27,7 @@
 // Edited by nc.ai 1.2.14 on macbook 2026-11-15 00:24:27
 // Edited by nc.ai 1.2.15 on Papasha 2026-11-21 11:15:34
 // Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:52:17
+// Edited by nc.ai 1.3.4 on Papasha 2026-12-20 13:55:51
 import {FormEvent, MouseEvent as ReactMouseEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
@@ -415,6 +416,15 @@ type UsageSnapshot = {
   balanceDetail: string
   balanceToppedUp: number
   balanceGranted: number
+  balances: BalanceWallet[]
+}
+
+/** Кошелёк провайдера: DeepSeek отдаёт долларовый и юаневый счёт одновременно. */
+type BalanceWallet = {
+  currency: string
+  available: number
+  granted: number
+  toppedUp: number
 }
 
 type RuleInfo = {
@@ -451,6 +461,7 @@ const emptyUsage: UsageSnapshot = {
   balanceDetail: '',
   balanceToppedUp: 0,
   balanceGranted: 0,
+  balances: [],
 }
 
 type ProviderId = string
@@ -1030,7 +1041,27 @@ function usageFromUnknown(raw: unknown): UsageSnapshot | null {
     balanceDetail: String(u.balanceDetail || u.BalanceDetail || ''),
     balanceToppedUp: pickNum(u, 'balanceToppedUp', 'BalanceToppedUp'),
     balanceGranted: pickNum(u, 'balanceGranted', 'BalanceGranted'),
+    balances: parseWallets(u.balances ?? u.Balances),
   }
+}
+
+/** Кошельки из usage-события: DeepSeek присылает USD и CNY отдельными записями. */
+function parseWallets(raw: unknown): BalanceWallet[] {
+  if (!Array.isArray(raw)) return []
+  const out: BalanceWallet[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const w = item as Record<string, unknown>
+    const currency = String(w.currency ?? w.Currency ?? '').trim().toUpperCase()
+    if (!currency) continue
+    out.push({
+      currency,
+      available: pickNum(w, 'available', 'Available'),
+      granted: pickNum(w, 'granted', 'Granted'),
+      toppedUp: pickNum(w, 'toppedUp', 'ToppedUp'),
+    })
+  }
+  return out
 }
 
 /** Токены в компактном виде: 12400 → «12.4k». */
@@ -1082,11 +1113,25 @@ function fmtUsd(c: number): string {
   return `$${Number(c || 0).toFixed(4)}`
 }
 
-/** Баланс в долларах: целые суммы без лишних нулей, мелкие — до 3 знаков. */
-function fmtBal(c: number): string {
+/** Символ валюты кошелька: доллар — «$», юань — «¥», прочее — код перед числом. */
+function curSymbol(currency: string): string {
+  const c = (currency || '').toUpperCase()
+  if (c === 'CNY') return '¥'
+  if (c === 'USD' || c === '') return '$'
+  return `${c} `
+}
+
+/** Баланс в валюте кошелька: целые суммы без лишних нулей, мелкие — до 3 знаков. */
+function fmtBal(c: number, currency = 'USD'): string {
   const v = Number(c || 0)
-  if (v === 0) return '$0.00'
-  return `$${v.toFixed(Math.abs(v) >= 1 ? 2 : 3)}`
+  const sym = curSymbol(currency)
+  if (v === 0) return `${sym}0.00`
+  return `${sym}${v.toFixed(Math.abs(v) >= 1 ? 2 : 3)}`
+}
+
+/** Все кошельки одной строкой: «$0.90 + ¥100.00». */
+function fmtWallets(wallets: BalanceWallet[]): string {
+  return wallets.map((w) => fmtBal(w.available, w.currency)).join(' + ')
 }
 
 function cacheHitPct(hit: number, miss: number): number | null {
@@ -2375,6 +2420,7 @@ export default function App() {
     grantedUsd: number
     toppedUpUsd: number
     currency: string
+    balances: BalanceWallet[]
     detail: string
     source: string
   } | null>(null)
@@ -5645,6 +5691,7 @@ export default function App() {
         grantedUsd?: number
         toppedUpUsd?: number
         currency?: string
+        balances?: unknown
         detail?: string
         source?: string
       }
@@ -5654,6 +5701,7 @@ export default function App() {
         grantedUsd: Number(row.grantedUsd) || 0,
         toppedUpUsd: Number(row.toppedUpUsd) || 0,
         currency: String(row.currency || ''),
+        balances: parseWallets(row.balances),
         detail: String(row.detail || ''),
         source: String(row.source || ''),
       })
@@ -5665,6 +5713,7 @@ export default function App() {
         grantedUsd: 0,
         toppedUpUsd: 0,
         currency: '',
+        balances: [],
         detail: 'Не удалось запросить баланс',
         source: 'none',
       })
@@ -6985,7 +7034,9 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 return `Провайдер DeepSeek · чат: ${usage.chatInputTokens} in / ${usage.chatOutputTokens} out (${fmtUsd(usage.chatCostUsd)}) · total DeepSeek: ${usage.inputTokens} in / ${usage.outputTokens} out (${fmtUsd(usage.costUsd)})` +
                   cacheLine +
                   (usage.balanceOk
-                    ? ` · баланс ${fmtBal(usage.balanceUsd)} (бонус ${fmtBal(usage.balanceGranted)} + пополнение ${fmtBal(usage.balanceToppedUp)})`
+                    ? (usage.balances.length > 0
+                      ? ` · баланс ${usage.balances.map((w) => `${fmtBal(w.available, w.currency)} (бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)})`).join(' + ')}`
+                      : ` · баланс ${fmtBal(usage.balanceUsd)} (бонус ${fmtBal(usage.balanceGranted)} + пополнение ${fmtBal(usage.balanceToppedUp)})`)
                     : '')
               })()
             }
@@ -7014,7 +7065,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   className="nc-cost-bal"
                   title={
                     activeProvider === 'deepseek'
-                      ? 'Баланс DeepSeek = бонус (подарочные средства) + пополнение (оплачено вами). Меньше $1 пополнения — работа скоро остановится.'
+                      ? 'Баланс DeepSeek = бонус (подарочные средства) + пополнение (оплачено вами). Кошельки USD и CNY считаются отдельно; меньше 1 на пополнении во всех валютах — работа скоро остановится.'
                       : activeProvider === 'openrouter'
                         ? 'Баланс OpenRouter — доступные кредиты на ключе. Тратятся только при запросах через OpenRouter; деньги DeepSeek не расходуются.'
                         : activeProvider === 'zai'
@@ -7023,26 +7074,44 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   }
                 >
                   {usage.balanceOk
-                    ? (activeProvider === 'deepseek' && usage.balanceDetail
+                    ? (activeProvider === 'deepseek' && (usage.balances.length > 0 || usage.balanceDetail)
                       ? (
                         <>
-                          <span className="nc-cost-bal-main" title="Доступно сейчас — сумма бонуса и пополнения">баланс {fmtBal(usage.balanceUsd)}</span>
+                          <span className="nc-cost-bal-main" title="Доступно сейчас — сумма бонуса и пополнения; у DeepSeek кошельки USD и CNY отдельные">баланс {usage.balances.length > 0 ? fmtWallets(usage.balances) : fmtBal(usage.balanceUsd)}</span>
                           {/* На узком экране расшифровка прячется (CSS .nc-cost-bal-detail):
                               иначе полоса не влезает в строку и шапка становится трёхстрочной. */}
                           <span className="nc-cost-bal-detail">
-                            <span className="nc-cost-sep">·</span>
-                            <span title="Бонус — бесплатные средства от DeepSeek, тратятся первыми">бонус {fmtBal(usage.balanceGranted)}</span>
-                            <span className="nc-cost-sep">·</span>
-                            <span
-                              className={usage.balanceToppedUp < 1 ? 'nc-bal-low' : ''}
-                              title={usage.balanceToppedUp < 1 ? 'Пополнение меньше $1 — работа скоро остановится' : 'Пополнение — оплаченные вами средства'}
-                            >
-                              пополнение {fmtBal(usage.balanceToppedUp)}
-                            </span>
+                            {usage.balances.length > 0
+                              ? usage.balances.map((w) => (
+                                <span key={w.currency}>
+                                  <span className="nc-cost-sep">·</span>
+                                  <span
+                                    className={w.toppedUp < 1 ? 'nc-bal-low' : ''}
+                                    title={w.toppedUp < 1
+                                      ? `${w.currency}: пополнение меньше 1 — бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)}, работа скоро остановится`
+                                      : `${w.currency}: бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)}`}
+                                  >
+                                    пополнение {fmtBal(w.toppedUp, w.currency)}
+                                  </span>
+                                </span>
+                              ))
+                              : (
+                                <>
+                                  <span className="nc-cost-sep">·</span>
+                                  <span title="Бонус — бесплатные средства от DeepSeek, тратятся первыми">бонус {fmtBal(usage.balanceGranted)}</span>
+                                  <span className="nc-cost-sep">·</span>
+                                  <span
+                                    className={usage.balanceToppedUp < 1 ? 'nc-bal-low' : ''}
+                                    title={usage.balanceToppedUp < 1 ? 'Пополнение меньше $1 — работа скоро остановится' : 'Пополнение — оплаченные вами средства'}
+                                  >
+                                    пополнение {fmtBal(usage.balanceToppedUp)}
+                                  </span>
+                                </>
+                              )}
                           </span>
                         </>
                       )
-                      : `баланс ${fmtBal(usage.balanceUsd)}`)
+                      : `баланс ${fmtBal(usage.balanceUsd, usage.balances[0]?.currency)}`)
                     : 'баланс —'}
                 </span>
               </>
@@ -8217,7 +8286,9 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                 {dsBalance ? (
                   <p className="nc-help">
                     {dsBalance.ok
-                      ? `Баланс DeepSeek: доступно ${fmtBal(dsBalance.availableUsd)} (бонус ${fmtBal(dsBalance.grantedUsd)} + пополнение ${fmtBal(dsBalance.toppedUpUsd)})${dsBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`
+                      ? (dsBalance.balances.length > 0
+                        ? `Баланс DeepSeek: ${dsBalance.balances.map((w) => `${fmtBal(w.available, w.currency)} (бонус ${fmtBal(w.granted, w.currency)} + пополнение ${fmtBal(w.toppedUp, w.currency)})`).join(' · ')}${dsBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`
+                        : `Баланс DeepSeek: доступно ${fmtBal(dsBalance.availableUsd, dsBalance.currency)} (бонус ${fmtBal(dsBalance.grantedUsd, dsBalance.currency)} + пополнение ${fmtBal(dsBalance.toppedUpUsd, dsBalance.currency)})${dsBalance.detail.includes('insufficient') ? ' · недостаточно средств' : ''}`)
                       : dsBalance.detail || 'Баланс недоступен через API'}
                     {' '}
                     <span title="platform.deepseek.com/usage">GET /user/balance</span>

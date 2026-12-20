@@ -1,3 +1,4 @@
+// Edited by nc.ai 1.3.4 on Papasha 2026-12-20 13:08:38
 package deepseek
 
 import (
@@ -13,17 +14,56 @@ import (
 	"notcursor.ai/app/internal/llm"
 )
 
+// CurrencyBalance is one wallet from balance_infos (USD / CNY).
+type CurrencyBalance struct {
+	Currency  string  `json:"currency"`
+	Available float64 `json:"available"`
+	Granted   float64 `json:"granted"`
+	ToppedUp  float64 `json:"toppedUp"`
+}
+
 // AccountBalance is the prepaid / granted snapshot from GET /user/balance.
 // Docs: https://api-docs.deepseek.com/api/get-user-balance/
 type AccountBalance struct {
-	OK           bool    `json:"ok"`
-	AvailableUSD float64 `json:"availableUsd"` // total available (units = Currency)
-	GrantedUSD   float64 `json:"grantedUsd"`
-	ToppedUpUSD  float64 `json:"toppedUpUsd"`
-	Currency     string  `json:"currency"` // CNY | USD
-	IsAvailable  bool    `json:"isAvailable"`
-	Source       string  `json:"source"` // balance | none
-	Detail       string  `json:"detail"`
+	OK           bool              `json:"ok"`
+	AvailableUSD float64           `json:"availableUsd"` // total available (units = Currency)
+	GrantedUSD   float64           `json:"grantedUsd"`
+	ToppedUpUSD  float64           `json:"toppedUpUsd"`
+	Currency     string            `json:"currency"` // CNY | USD
+	Balances     []CurrencyBalance `json:"balances"` // все кошельки ответа: USD и CNY одновременно
+	IsAvailable  bool              `json:"isAvailable"`
+	Source       string            `json:"source"` // balance | none
+	Detail       string            `json:"detail"`
+}
+
+// Wallets returns balances per currency; falls back to the flat fields when the
+// response carried no balance_infos list.
+func (b AccountBalance) Wallets() []CurrencyBalance {
+	if len(b.Balances) > 0 {
+		return b.Balances
+	}
+	currency := b.Currency
+	if currency == "" {
+		currency = "USD"
+	}
+	return []CurrencyBalance{{
+		Currency:  currency,
+		Available: b.AvailableUSD,
+		Granted:   b.GrantedUSD,
+		ToppedUp:  b.ToppedUpUSD,
+	}}
+}
+
+// HasToppedUp reports whether at least one wallet holds topped-up money of at
+// least min. DeepSeek keeps the USD and CNY wallets side by side: a top-up in
+// yuan must not count as an empty account only because the dollar one is low.
+func (b AccountBalance) HasToppedUp(min float64) bool {
+	for _, w := range b.Wallets() {
+		if w.ToppedUp >= min {
+			return true
+		}
+	}
+	return false
 }
 
 type balanceInfo struct {
@@ -99,16 +139,38 @@ func fetchBalance(ctx context.Context, apiKey, baseURL string) AccountBalance {
 	if currency == "" {
 		currency = "USD"
 	}
+	wallets := parseWallets(parsed.BalanceInfos)
 	return AccountBalance{
 		OK:           true,
 		AvailableUSD: total,
 		GrantedUSD:   granted,
 		ToppedUpUSD:  topped,
 		Currency:     currency,
+		Balances:     wallets,
 		IsAvailable:  parsed.IsAvailable,
 		Source:       "balance",
-		Detail:       formatBalanceDetail(total, granted, topped, currency, parsed.IsAvailable),
+		Detail:       formatBalanceDetailAll(wallets, parsed.IsAvailable),
 	}
+}
+
+// parseWallets keeps every balance_infos entry: DeepSeek answers with the USD
+// and CNY wallets at once, and both matter — a top-up in yuan used to vanish
+// behind the dollar pick, so a funded account looked empty.
+func parseWallets(infos []balanceInfo) []CurrencyBalance {
+	out := make([]CurrencyBalance, 0, len(infos))
+	for _, info := range infos {
+		currency := strings.ToUpper(strings.TrimSpace(info.Currency))
+		if currency == "" {
+			currency = "USD"
+		}
+		out = append(out, CurrencyBalance{
+			Currency:  currency,
+			Available: parseAmount(info.TotalBalance),
+			Granted:   parseAmount(info.GrantedBalance),
+			ToppedUp:  parseAmount(info.ToppedUpBalance),
+		})
+	}
+	return out
 }
 
 func pickBalanceInfo(infos []balanceInfo) (balanceInfo, bool) {
@@ -152,6 +214,20 @@ func formatBalanceDetail(total, granted, topped float64, currency string, availa
 		formatMoney(granted, currency),
 		formatMoney(topped, currency),
 	)
+	if !available {
+		line += " · insufficient"
+	}
+	return line
+}
+
+// formatBalanceDetailAll formats every wallet in one line, so the tooltip and
+// agent.log carry both the dollar and the yuan side of the account.
+func formatBalanceDetailAll(wallets []CurrencyBalance, available bool) string {
+	parts := make([]string, 0, len(wallets))
+	for _, w := range wallets {
+		parts = append(parts, formatBalanceDetail(w.Available, w.Granted, w.ToppedUp, w.Currency, true))
+	}
+	line := strings.Join(parts, " · ")
 	if !available {
 		line += " · insufficient"
 	}

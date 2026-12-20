@@ -1,3 +1,4 @@
+// Edited by nc.ai 1.3.4 on Papasha 2026-12-20 13:09:24
 package deepseek
 
 import (
@@ -64,6 +65,35 @@ func TestFetchBalancePrefersUSD(t *testing.T) {
 	bal := fetchBalance(context.Background(), "sk-test", srv.URL)
 	if bal.Currency != "USD" || bal.AvailableUSD != 12.5 {
 		t.Fatalf("got currency=%s total=%v", bal.Currency, bal.AvailableUSD)
+	}
+}
+
+func TestFetchBalanceKeepsBothWallets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"is_available": true,
+			"balance_infos": []map[string]string{
+				{"currency": "CNY", "total_balance": "100", "granted_balance": "0", "topped_up_balance": "100"},
+				{"currency": "USD", "total_balance": "0.9", "granted_balance": "0", "topped_up_balance": "0.9"},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	bal := fetchBalance(context.Background(), "sk-test", srv.URL)
+	if len(bal.Balances) != 2 {
+		t.Fatalf("wallets=%v", bal.Balances)
+	}
+	if bal.Balances[0].Currency != "CNY" || bal.Balances[0].Available != 100 {
+		t.Errorf("cny wallet=%+v", bal.Balances[0])
+	}
+	if bal.Balances[1].Currency != "USD" || bal.Balances[1].ToppedUp != 0.9 {
+		t.Errorf("usd wallet=%+v", bal.Balances[1])
+	}
+	if !strings.Contains(bal.Detail, "¥100.0000") || !strings.Contains(bal.Detail, "$0.9000") {
+		t.Errorf("detail=%q", bal.Detail)
+	}
+	if !bal.HasToppedUp(1) {
+		t.Errorf("HasToppedUp: yuan top-up must count as money on the account")
 	}
 }
 
