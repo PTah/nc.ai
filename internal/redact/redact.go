@@ -1,4 +1,5 @@
 // Edited by nc.ai 0.8.7.7 on macbook 2026-10-16 22:50:49
+// Edited by nc.ai 1.3.10 on new-admin-pc 2026-12-21 17:20:35
 package redact
 
 import (
@@ -8,39 +9,34 @@ import (
 	"sync"
 )
 
+// credKeyAlt — имена полей, где лежат логин или пароль (EN + RU в падежах).
+// Маска — только для логинов и паролей: токены, ключи API, статусы и обычные
+// слова остаются видны как есть.
+const credKeyAlt = `password|passwd|passphrase|pwd|login|username|user|парол\pL*|логин\pL*|пользовател\pL*`
+
 var (
-	bearerRe = regexp.MustCompile(`(?i)(bearer\s+)[a-z0-9._\-+=/]{8,}`)
-	skRe     = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_\-]{8,})`)
-	zaiRe    = regexp.MustCompile(`(?i)\b(zai-[a-z0-9_\-]{8,})`)
 	// urlCredRe masks credentials embedded in URLs: scheme://user:pass@host.
 	urlCredRe = regexp.MustCompile(`(?i)([a-z][a-z0-9+.\-]*://)([^\s/@]+)@`)
 	// basicRe masks Authorization: Basic <base64>.
 	basicRe = regexp.MustCompile(`(?i)(authorization:\s*basic\s+)[a-z0-9+/=]{6,}`)
-	keyEqRe = regexp.MustCompile(`(?i)((?:api[_-]?key|access[_-]?token|secret|password|passwd|authorization)["']?\s*[:=]\s*["']?)([^\s"'\\]{6,})`)
-	pemRe   = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
+	// keyEqRe masks login/password assignments: password=…, логин: …
+	keyEqRe = regexp.MustCompile(`(?i)((?:` + credKeyAlt + `)["']?\s*[:=]\s*["']?)([^\s"'\\]{6,})`)
 )
 
-// String masks credentials that must not leak into LLM context, logs, or UI.
+// String masks logins and passwords that must not leak into LLM context, logs, or UI.
 func String(s string) string {
 	if s == "" {
 		return s
 	}
-	out := pemRe.ReplaceAllString(s, "-----BEGIN PRIVATE KEY-----\n***\n-----END PRIVATE KEY-----")
-	out = bearerRe.ReplaceAllString(out, "${1}***")
-	out = skRe.ReplaceAllString(out, "sk-***")
-	out = zaiRe.ReplaceAllString(out, "zai-***")
-	out = urlCredRe.ReplaceAllString(out, "${1}***@")
+	out := urlCredRe.ReplaceAllString(s, "${1}***@")
 	out = basicRe.ReplaceAllString(out, "${1}***")
 	out = keyEqRe.ReplaceAllString(out, "${1}***")
 	return out
 }
 
-// LooksSecret reports whether s likely contains a credential worth masking.
+// LooksSecret reports whether s likely contains a login or password worth masking.
 func LooksSecret(s string) bool {
 	l := strings.ToLower(s)
-	if strings.Contains(l, "bearer ") || strings.Contains(l, "sk-") || strings.Contains(l, "zai-") {
-		return true
-	}
 	if strings.Contains(l, "authorization:") && strings.Contains(l, "basic") {
 		return true
 	}
@@ -54,20 +50,19 @@ func LooksSecret(s string) bool {
 			}
 		}
 	}
-	return strings.Contains(l, "api_key") || strings.Contains(l, "api-key") ||
-		strings.Contains(l, "begin ") && strings.Contains(l, "private key")
+	return false
 }
 
 var (
 	// envAssignRe matches NAME=value / NAME: value, including $env:NAME and $NAME.
 	envAssignRe = regexp.MustCompile(`(?i)((?:\$env:|\$)?[\pL_][\pL0-9_]*)(\s*[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s;&|(){}]{1,})`)
-	// jsonKeyRe matches "key": value pairs in JSON tool arguments, where the key
-	// is wrapped in quotes (e.g. {"user": "papatramp"}).
-	jsonKeyRe = regexp.MustCompile(`(?i)("[^"\n]*?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|bearer|session[_-]?id|cookie|login|username|user|парол\pL*|логин\pL*|пользовател\pL*)[^"\n]*?")(\s*:\s*)("(?:[^"\\\n]|\\.)*"|[^\s,;}]+)`)
-	// secretNameRe matches assignment keys that usually hold credentials.
-	secretNameRe = regexp.MustCompile(`(?i)(password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|bearer|session[_-]?id|cookie|login|username|user|парол\pL*|логин\pL*|пользовател\pL*)`)
+	// jsonKeyRe matches "key": value pairs in JSON tool arguments whose key names
+	// a login or a password (e.g. {"password": "…"}).
+	jsonKeyRe = regexp.MustCompile(`(?i)("[^"\n]*?(?:` + credKeyAlt + `)[^"\n]*?")(\s*:\s*)("(?:[^"\\\n]|\\.)*"|[^\s,;}]+)`)
+	// credNameRe matches assignment keys that hold a login or a password.
+	credNameRe = regexp.MustCompile(`(?i)(` + credKeyAlt + `)`)
 	// flagAssignRe matches CLI flags like --password x, -p=x, /password:x.
-	flagAssignRe = regexp.MustCompile(`(?i)((?:--?|/)(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|login|username|user))(\s+|[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s;&|(){}]{2,})`)
+	flagAssignRe = regexp.MustCompile(`(?i)((?:--?|/)(?:` + credKeyAlt + `))(\s+|[:=]\s*)("[^"\n]*"|'[^'\n]*'|[^\s;&|(){}]{2,})`)
 )
 
 var (
@@ -114,7 +109,7 @@ var (
 	// userValueRe — слова, после которых идёт значение: «логин X», «пароль Y».
 	// Голые user/login/pass здесь не участвуют: в обычной фразе это слишком
 	// общие слова, и в память уезжало всё подряд («user note», «--login-only»).
-	userValueRe = regexp.MustCompile(`(?i)^(?:логин\pL*|парол\pL*|токен\pL*|ключ\pL*|доступ\pL*|креды|username|password\pL*|passwd|passphrase|pwd|token|secret|apikey|api[_-]?key|credential\pL*)$`)
+	userValueRe = regexp.MustCompile(`(?i)^(?:логин\pL*|парол\pL*|username|password\pL*|passwd|passphrase|pwd)$`)
 	// valueStopRe — слова-ключи, которые не могут быть значением («внеси его в
 	// файл logins»): триггеры из userValueRe плюс голые user/login/pass, которые
 	// из триггеров убраны, но значением всё равно не являются.
@@ -143,9 +138,9 @@ func Remember(values ...string) {
 	}
 }
 
-// Secrets вытаскивает из сообщения пользователя значения, которые стоит скрыть:
-// сначала по явным шаблонам (JSON-ключи, NAME=value, --флаги, sk-/token/URL),
-// затем по свободной форме «логин X, пароль Y» — до трёх слов после ключевого.
+// Secrets вытаскивает из сообщения пользователя логины и пароли, которые стоит
+// скрыть: по явным шаблонам (JSON-ключи, NAME=value, --флаги, URL), затем по
+// свободной форме «логин X, пароль Y» и парам «логин/пароль» в кредитных строках.
 func Secrets(s string) []string {
 	if strings.TrimSpace(s) == "" {
 		return nil
@@ -180,15 +175,9 @@ func Secrets(s string) []string {
 	// попадало любое присваивание из сообщения (--copy-to=D:\Share, cwd=/tmp)
 	// и потом вырезалось звёздочками в командах и прозе.
 	for _, m := range envAssignRe.FindAllStringSubmatch(s, -1) {
-		if len(m) > 3 && isSecretAssignment(m[1], strings.Trim(m[3], `"'`)) {
+		if len(m) > 3 && isSecretAssignment(m[1]) {
 			add(strings.Trim(m[3], `"'`))
 		}
-	}
-	for _, m := range skRe.FindAllStringSubmatch(s, -1) {
-		add(m[1])
-	}
-	for _, m := range zaiRe.FindAllStringSubmatch(s, -1) {
-		add(m[1])
 	}
 	for _, m := range urlCredRe.FindAllStringSubmatch(s, -1) {
 		add(m[2])
@@ -204,8 +193,9 @@ func Secrets(s string) []string {
 			if cand == "" || cyrillicRe.MatchString(cand) || connectorRe.MatchString(cand) {
 				continue
 			}
-			if valueStopRe.MatchString(cand) {
-				// «logins», «user» и прочие слова-ключи — не значения.
+			if valueStopRe.MatchString(cand) || !rememberableLogin(cand) {
+				// «logins» — не значение; обычные слова (Windows, docs, status) тоже:
+				// в маску попадают только логины и пароли.
 				continue
 			}
 			add(fields[j])
@@ -234,16 +224,6 @@ func splitCredParts(v string) []string {
 		}
 		return false
 	})
-}
-
-// stopPipeWords — слова, которые не запоминаем из pipe-строк: это обычные
-// колонки статусов, а не креды. Снижает ложные маски в выводе команд.
-var stopPipeWords = map[string]bool{
-	"status": true, "running": true, "exited": true, "created": true, "restarting": true,
-	"name": true, "names": true, "id": true, "ids": true, "type": true,
-	"value": true, "true": true, "false": true, "null": true, "none": true,
-	"active": true, "ready": true, "done": true, "ok": true, "yes": true,
-	"no": true, "on": true, "off": true, "up": true, "down": true,
 }
 
 // looksLikeFile reports whether s ends with a file extension — такой «пароль»
@@ -340,26 +320,6 @@ func rememberParts(v string) {
 	}
 }
 
-// rememberPipeLine запоминает поля pipe-строки (формат «host|user|pass|…» из
-// local/logins): первое поле — хост/префикс — пропускаем, остальные могут быть
-// логином и паролем.
-func rememberPipeLine(line string) {
-	if !strings.Contains(line, "|") {
-		return
-	}
-	fields := strings.Split(line, "|")
-	if len(fields) < 3 {
-		return
-	}
-	for i := 1; i < len(fields); i++ {
-		f := strings.Trim(strings.TrimSpace(fields[i]), trimValue)
-		if stopPipeWords[strings.ToLower(f)] {
-			continue
-		}
-		rememberOne(f)
-	}
-}
-
 // RememberToolResult — аналог Remember для вывода инструментов (файлы, команды).
 // Агент часто читает креды из файла или вывода команды; эти значения не должны
 // повториться в его ответе. Вызывается на каждый tool result до redact.String.
@@ -376,21 +336,14 @@ func RememberToolResult(s string) {
 		}
 	}
 	for _, m := range envAssignRe.FindAllStringSubmatch(s, -1) {
-		if len(m) > 3 && isSecretAssignment(m[1], strings.Trim(m[3], `"'`)) {
+		if len(m) > 3 && isSecretAssignment(m[1]) {
 			rememberParts(m[3])
 		}
 	}
 	for _, m := range urlCredRe.FindAllStringSubmatch(s, -1) {
 		rememberParts(m[2])
 	}
-	for _, m := range skRe.FindAllStringSubmatch(s, -1) {
-		rememberParts(m[1])
-	}
-	for _, m := range zaiRe.FindAllStringSubmatch(s, -1) {
-		rememberParts(m[1])
-	}
 	for _, line := range strings.Split(s, "\n") {
-		rememberPipeLine(line)
 		rememberCredLine(line)
 	}
 }
@@ -470,7 +423,7 @@ func Display(s string) string {
 			return m
 		}
 		name, op, val := sub[1], sub[2], sub[3]
-		if isSecretAssignment(name, strings.Trim(val, "\"'")) {
+		if isSecretAssignment(name) {
 			return name + op + maskValue(val)
 		}
 		return m
@@ -487,42 +440,11 @@ func Display(s string) string {
 	return maskRemembered(out)
 }
 
-// isSecretAssignment reports whether NAME=value looks like a credential: the
-// name is a secret keyword, an env-style assignment (ALL_CAPS + secret-ish
-// value), or a $VAR/$env:VAR. Used both for showing (Display) and for
-// remembering values from the user's message (Secrets).
-func isSecretAssignment(name, raw string) bool {
-	switch {
-	case strings.HasPrefix(name, "$"): // $env:NAME= / $NAME= is always a command assignment
-		return true
-	case secretNameRe.MatchString(name):
-		return true
-	case envStyleName(name) && looksSecretishValue(raw): // ZP='[...]' style
-		return true
-	}
-	return false
-}
-
-// envStyleName reports whether name looks like an environment variable
-// (ALL_CAPS_WITH_UNDERSCORES), e.g. ZP, PYTHONIOENCODING, DATABASE_URL.
-func envStyleName(name string) bool {
-	name = strings.TrimPrefix(name, "$env:")
-	name = strings.TrimPrefix(name, "$")
-	if name == "" {
-		return false
-	}
-	hasLetter := false
-	for _, r := range name {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			hasLetter = true
-		case r >= '0' && r <= '9', r == '_':
-			// digits and underscores are fine inside an env-style name
-		default:
-			return false
-		}
-	}
-	return hasLetter
+// isSecretAssignment reports whether NAME=value holds a login or a password.
+// Маска — только для логинов и паролей: токены, ключи API, ALL_CAPS-переменные
+// и прочие присваивания остаются как есть.
+func isSecretAssignment(name string) bool {
+	return credNameRe.MatchString(name)
 }
 
 func maskValue(v string) string {

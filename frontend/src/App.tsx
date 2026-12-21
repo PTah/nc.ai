@@ -933,13 +933,13 @@ function makeUserItem(text: string, atts: PendingAtt[]): ChatItem {
   }
 }
 
-// EN/RU credential keys. RU stems cover cases like логином/паролем/пользователя.
+// Маска в чате — только для логинов и паролей (EN/RU, падежи: логином/паролем).
 const USER_SECRET_ASSIGN =
-  '(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|bearer|session[_-]?id|cookie|login|username|user|парол[а-яё]*|логин[а-яё]*|пользовател[а-яё]*)'
+  '(?:password|passwd|passphrase|pwd|login|username|user|парол[а-яё]*|логин[а-яё]*|пользовател[а-яё]*)'
 // Same, but without the very generic bare "user" for the "ключ значение" form,
 // и без голого "login": в обычной фразе это ловит следующее слово наугад.
 const USER_SECRET_SPACE =
-  '(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential|bearer|session[_-]?id|cookie|username|парол[а-яё]*|логин[а-яё]*|пользовател[а-яё]*)'
+  '(?:password|passwd|passphrase|pwd|username|парол[а-яё]*|логин[а-яё]*|пользовател[а-яё]*)'
 
 function maskUserValue(v: string): string {
   if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) {
@@ -963,27 +963,7 @@ function redactUserForDisplay(s: string): string {
     new RegExp(`(^|[^A-Za-zА-Яа-яЁё])(${USER_SECRET_SPACE})([\\s:=]+)("[^"]*"|'[^']*'|[^\\s,;:]+)`, 'gi'),
     (m, pre: string, key: string, sep: string, val: string) => pre + key + sep + maskUserValue(val),
   )
-  // $env:NAME=value / $NAME=value
-  out = out.replace(
-    /((?:\$env:|\$)[A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s;&|]+)/g,
-    (m, name: string, val: string) => name + '=' + maskUserValue(val),
-  )
-  // ALL-CAPS имена (ZP='...', DATABASE_URL=...) со «секретным» значением.
-  out = out.replace(
-    /(^|[^A-Za-zА-Яа-яЁё])([A-Z][A-Z0-9_]{1,})(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s;&|]+)/g,
-    (m, pre: string, key: string, op: string, val: string) =>
-      looksSecretishValue(val.replace(/^["']|["']$/g, '')) ? pre + key + op + maskUserValue(val) : m,
-  )
   return out
-}
-
-/** Значение похоже на секрет (цифры/символы), а не на обычное слово. */
-function looksSecretishValue(v: string): boolean {
-  if (v.length < 4) return false
-  for (const ch of v) {
-    if ((ch >= '0' && ch <= '9') || '[]{}(!@#$%^&*+=|;:<>?~`\'"'.includes(ch)) return true
-  }
-  return false
 }
 
 function pickNum(u: Record<string, unknown>, ...keys: string[]): number {

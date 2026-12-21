@@ -1,3 +1,4 @@
+# Edited by nc.ai 1.3.8 on macbook 2026-12-20 21:37:27
 """Build desktop AppIcon + in-app animated brand mark from source frames.
 
 Исходные кадры лежат внутри проекта: `assets/brand-src/` (в .gitignore, чтобы
@@ -17,15 +18,20 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = Path(os.environ.get("NC_BRAND_SRC") or ROOT / "assets" / "brand-src")
-SRC = {
-    "appicon": SRC_DIR / "appicon.png",
-    1: SRC_DIR / "frame-1.png",
-    2: SRC_DIR / "frame-2.png",
-    3: SRC_DIR / "frame-3.png",
-    4: SRC_DIR / "frame-4.png",
-    5: SRC_DIR / "frame-5.png",
-    6: SRC_DIR / "frame-6.png",
-}
+
+
+def discover_frames(src_dir: Path) -> list[Path]:
+    """All frame-1.png, frame-2.png, ... in order (count is not hardcoded)."""
+    out: list[Path] = []
+    i = 1
+    while True:
+        p = src_dir / f"frame-{i}.png"
+        if not p.is_file():
+            break
+        out.append(p)
+        i += 1
+    return out
+
 
 BRAND = ROOT / "frontend" / "src" / "assets" / "brand"
 DOCK = ROOT / "internal" / "dockicon" / "frames"
@@ -78,28 +84,30 @@ def save_multi_size_ico(im: Image.Image, path: Path, sizes: tuple[int, ...] = IC
 
 
 def main() -> None:
-    missing = [p for p in SRC.values() if not p.is_file()]
+    frames_src = discover_frames(SRC_DIR)
+    appicon_src = SRC_DIR / "appicon.png"
+    missing = ([] if appicon_src.is_file() else [appicon_src]) + ([] if frames_src else [SRC_DIR / "frame-1.png"])
     if missing:
         raise SystemExit(
             "no source frames: "
             + ", ".join(str(p) for p in missing)
-            + "\nput appicon.png and frame-1..6.png into assets/brand-src/ "
+            + "\nput appicon.png and frame-1..N.png into assets/brand-src/ "
             "or set NC_BRAND_SRC to another folder"
         )
 
     BRAND.mkdir(parents=True, exist_ok=True)
 
-    app = center_square(Image.open(SRC["appicon"]))
+    app = center_square(Image.open(appicon_src))
     save_png(app, BUILD / "appicon.png", 1024)
     save_png(app, BRAND / "app-icon.png", 512)
     save_multi_size_ico(app, WIN / "icon.ico")
 
     frames: list[Image.Image] = []
-    for i in range(1, 7):
-        sq = center_square(Image.open(SRC[i]))
-        save_png(sq, BRAND / f"frame-{i}.png", 96)
-        save_png(sq, ROOT / "frontend" / "public" / "brand" / f"frame-{i}.png", 96)
-        save_png(sq, DOCK / f"frame{i}.png", 256)
+    for idx, src in enumerate(frames_src, start=1):
+        sq = center_square(Image.open(src))
+        save_png(sq, BRAND / f"frame-{idx}.png", 96)
+        save_png(sq, ROOT / "frontend" / "public" / "brand" / f"frame-{idx}.png", 96)
+        save_png(sq, DOCK / f"frame{idx}.png", 256)
         frames.append(sq.resize((256, 256), Image.Resampling.LANCZOS).convert("RGBA"))
 
     save_png(app, DOCK / "default.png", 256)
@@ -109,7 +117,7 @@ def main() -> None:
         format="WEBP",
         save_all=True,
         append_images=frames[1:],
-        duration=140,
+        duration=110,
         loop=0,
         quality=85,
         method=6,
@@ -119,7 +127,7 @@ def main() -> None:
         format="GIF",
         save_all=True,
         append_images=frames[1:],
-        duration=140,
+        duration=110,
         loop=0,
         disposal=2,
         optimize=True,

@@ -13,6 +13,7 @@
 // Edited by nc.ai 1.1.17 on new-admin-pc 2026-11-12 09:48:50
 // Edited by nc.ai 1.2.4 on macbook 2026-11-12 20:10:09
 // Edited by nc.ai 1.2.10 on Papasha 2026-11-14 11:17:59
+// Edited by nc.ai 1.3.7 on macbook 2026-12-20 21:22:03
 package main
 
 import (
@@ -1961,17 +1962,17 @@ type BalanceWallet struct {
 // Typed struct (not map[string]any) so Wails/WebKit on macOS reliably
 // delivers numeric fields to the frontend.
 type UsageStats struct {
-	Provider            string  `json:"provider"`
-	CostUsd             float64 `json:"costUsd"`
-	InputTokens         int     `json:"inputTokens"`
-	OutputTokens        int     `json:"outputTokens"`
-	CacheHitTokens      int     `json:"cacheHitTokens"`
-	CacheMissTokens     int     `json:"cacheMissTokens"`
-	ChatCostUsd         float64 `json:"chatCostUsd"`
-	ChatInputTokens     int     `json:"chatInputTokens"`
-	ChatOutputTokens    int     `json:"chatOutputTokens"`
-	ChatCacheHitTokens  int     `json:"chatCacheHitTokens"`
-	ChatCacheMissTokens int     `json:"chatCacheMissTokens"`
+	Provider            string          `json:"provider"`
+	CostUsd             float64         `json:"costUsd"`
+	InputTokens         int             `json:"inputTokens"`
+	OutputTokens        int             `json:"outputTokens"`
+	CacheHitTokens      int             `json:"cacheHitTokens"`
+	CacheMissTokens     int             `json:"cacheMissTokens"`
+	ChatCostUsd         float64         `json:"chatCostUsd"`
+	ChatInputTokens     int             `json:"chatInputTokens"`
+	ChatOutputTokens    int             `json:"chatOutputTokens"`
+	ChatCacheHitTokens  int             `json:"chatCacheHitTokens"`
+	ChatCacheMissTokens int             `json:"chatCacheMissTokens"`
 	BalanceOk           bool            `json:"balanceOk"`
 	BalanceUsd          float64         `json:"balanceUsd"`
 	BalanceDetail       string          `json:"balanceDetail"`
@@ -5416,6 +5417,13 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 			return a.runGens[runKey] == gen
 		}
 
+		// Видимая длина потока этого прогона (уже с маской redact.Display).
+		// Агент считает AnswerLen по сырому тексту, а в чат уходят дельты с
+		// маской (секрет → «***»), поэтому сырое и видимое расходятся на длину
+		// замаскированного, и диагностика доставки ложно ругалась на «потерю»
+		// (напр. 2735 vs 2701). Копим видимое и на done отдаём как AnswerLen,
+		// тогда UI-сравнение ловит только реальную потерю между бэкендом и чатом.
+		displayLen := 0
 		emit := func(evt agent.Event) {
 			if !stillCurrent() {
 				// Диагностику не глушим: если прогон устарел (запущен новый или
@@ -5429,6 +5437,15 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 					))
 				}
 				return
+			}
+			switch evt.Type {
+			case "delta":
+				displayLen += len([]rune(redact.Display(evt.Content)))
+			case "delta_clear", "tool_start":
+				displayLen = 0
+			case "done":
+				evt.AnswerLen = displayLen
+				displayLen = 0
 			}
 			if evt.Type == "model" && evt.Content != "" {
 				// Автовыбор модели — транзиентный: он относится только к текущему

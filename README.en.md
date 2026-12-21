@@ -1,4 +1,5 @@
 <!-- Created by nc.ai 1.2.11 on Papasha 2026-11-14 12:13:24 -->
+<!-- Edited by nc.ai 1.3.10 on new-admin-pc 2026-12-21 17:26:13 -->
 # NotCursor.ai
 
 **English** · [Русский](README.md)
@@ -308,9 +309,10 @@ for the provider are `mcp__<server>__<tool>`, schemas sit in the prompt only for
   project the chat header shows a "Project is locked: writing is not allowed" bar with an **"Unlock"**
   button, the input is disabled and `Send` is inactive.
 - **Masking private data in chat.** You see your own message with `***` instead of passwords and logins
-  (including inflected forms: "login …, password …", in `NAME=…` / `NAME: …`, `$env:NAME=…`, JSON, URL
-  and Basic-auth, and in ALL-CAPS variables) — **the model still gets the original text**, the value keeps
-  working, it just doesn't show up in the conversation.
+  (including inflected forms: "login …, password …", in `NAME=…` / `NAME: …`, JSON, `--password` flags,
+  URL and Basic-auth) — **the model still gets the original text**, the value keeps
+  working, it just doesn't show up in the conversation. Only logins and passwords are masked:
+  tokens, API keys, statuses and ordinary technical words stay visible.
 - **Quote** — right-click selected text in a message inserts it as a quote (`> …`) into the input.
 - **Authorship stamps.** Files the agent created or changed get a comment header
   `// Created by nc.ai 0.8.3.3 on MACHINE-NAME 2026-10-11 15:04:22` (`Edited by …` on edit); the comment

@@ -7,9 +7,9 @@ import (
 )
 
 func TestStringMasksSecrets(t *testing.T) {
-	in := "Authorization: Bearer abcdefghijklmnop\nkey=sk-live-ABCDEFGH\nAPI_KEY=hunter2secret\nzai-abcdef123456"
+	in := "Authorization: Basic dXNlcjpwYXNz\npassword=hunter2secret\nлогин: vasya83"
 	out := String(in)
-	if containsAny(out, "abcdefghijklmnop", "sk-live-ABCDEFGH", "hunter2secret", "zai-abcdef123456") {
+	if containsAny(out, "dXNlcjpwYXNz", "hunter2secret", "vasya83") {
 		t.Fatalf("leaked secret: %s", out)
 	}
 	if !containsAny(out, "***") {
@@ -26,16 +26,16 @@ func TestStringLeavesNormalText(t *testing.T) {
 
 func TestDisplayMasksCommandSecrets(t *testing.T) {
 	cases := []string{
-		`$env:ZP='[topsecret]'; $env:PYTHONIOENCODING='utf-8'`,
+		`$env:PASSWORD='[topsecret]'; $env:PYTHONIOENCODING='utf-8'`,
 		`PASSWORD=secret123 python app.py`,
 		`run --password hunter2 --user admin`,
 		`prog /password:hunter2`,
-		`{"command":"export TOKEN=abcdef123456"}`,
+		`{"command":"export пароль=секрет123"}`,
 		`логин=вася пароль=секрет123`,
 	}
 	for _, in := range cases {
 		out := Display(in)
-		for _, leak := range []string{"[topsecret]", "secret123", "hunter2", "abcdef123456", "вася", "секрет123"} {
+		for _, leak := range []string{"[topsecret]", "secret123", "hunter2", "вася", "секрет123"} {
 			if strings.Contains(out, leak) {
 				t.Fatalf("Display leaked %q in %q", leak, out)
 			}
@@ -157,14 +157,15 @@ func TestSecretsSkipsNonSecretAssignments(t *testing.T) {
 		"cwd=/tmp branch=master",
 		"user Papasha",
 		"login vasya83",
+		"token=abc123",
+		`$env:ZP='[1,2]'`,
 	} {
 		if got := Secrets(msg); len(got) != 0 {
 			t.Fatalf("Secrets(%q)=%v, ожидалось пусто", msg, got)
 		}
 	}
 	for in, want := range map[string]string{
-		"token=abc123":     "abc123",
-		`$env:ZP='[1,2]'`:  "[1,2]",
+		"password=hunter2": "hunter2",
 		"username vasya83": "vasya83",
 		"пароль hunter2":   "hunter2",
 	} {
@@ -211,6 +212,31 @@ func TestDisplayHidesJSONAndFlagValuesFromUserMessage(t *testing.T) {
 	} {
 		if got := Display(in); containsAny(got, "vasya83", "hunter2secret") {
 			t.Fatalf("Display leaked в %q -> %q", in, got)
+		}
+	}
+}
+
+// Инцидент: маска резала обычные технические слова (Windows, docs, action,
+// addr, status, incomplete), попавшие в память как «секрет». Теперь в маску
+// попадают только логины и пароли.
+func TestDisplayKeepsTechnicalWords(t *testing.T) {
+	resetRemembered()
+	defer resetRemembered()
+
+	Secrets("доступ к Windows и ключ ssh, пароль от Wi-Fi смотри в docs/reports")
+	RememberToolResult("| status | incomplete |\n| action | allow |\n| reply-dst-addr | 10.0.0.5 |\n| Брандмауэр | Windows |")
+	RememberToolResult("dir=in action=allow protocol=icmpv4:8,any")
+
+	for _, in := range []string{
+		"Брандмауэр Windows → Дополнительные параметры",
+		`netsh advfirewall firewall add rule name="Allow ICMPv4" protocol=icmpv4:8,any dir=in action=allow`,
+		"docs/reports/2026-12-21-gate-lan-partial-connectivity.md",
+		`status="incomplete" без MAC`,
+		"reply-dst-addr=194.186.238.162",
+		"Bearer abcdef123456 и sk-abcdefghij123456",
+	} {
+		if got := Display(in); got != in {
+			t.Fatalf("Display(%q) = %q, должен остаться как есть", in, got)
 		}
 	}
 }

@@ -1,3 +1,4 @@
+// Edited by nc.ai 1.3.8 on macbook 2026-12-20 21:37:32
 //go:build darwin
 
 package dockicon
@@ -35,15 +36,16 @@ import "C"
 
 import (
 	"embed"
+	"fmt"
 	"sync"
 	"time"
 	"unsafe"
 )
 
-//go:embed frames/frame1.png frames/frame2.png frames/frame3.png frames/frame4.png frames/frame5.png frames/frame6.png frames/default.png
+//go:embed frames/*.png
 var frameFS embed.FS
 
-const frameInterval = 600 * time.Millisecond
+const frameInterval = 110 * time.Millisecond
 
 var (
 	animMu   sync.Mutex
@@ -53,18 +55,10 @@ var (
 )
 
 func init() {
-	names := []string{
-		"frames/frame1.png",
-		"frames/frame2.png",
-		"frames/frame3.png",
-		"frames/frame4.png",
-		"frames/frame5.png",
-		"frames/frame6.png",
-	}
-	for _, name := range names {
-		b, err := frameFS.ReadFile(name)
+	for n := 1; ; n++ {
+		b, err := frameFS.ReadFile(fmt.Sprintf("frames/frame%d.png", n))
 		if err != nil {
-			continue
+			break
 		}
 		frames = append(frames, b)
 	}
