@@ -14,6 +14,7 @@
 // Edited by nc.ai 1.2.4 on macbook 2026-11-12 20:10:09
 // Edited by nc.ai 1.2.10 on Papasha 2026-11-14 11:17:59
 // Edited by nc.ai 1.3.7 on macbook 2026-12-20 21:22:03
+// Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:53:45
 package main
 
 import (
@@ -245,9 +246,6 @@ func (a *App) startup(ctx context.Context) {
 	a.mcp.SetCredentialSource(mcpCredentialSource{cfg: a.cfg})
 	a.mcp.OnEvent = func(msg string) { a.logAgentLine("mcp " + msg) }
 	a.syncMCPFromConfig()
-	// Включённые MCP-серверы поднимаем сразу, а не на первом прогоне: к первому
-	// заданию они уже готовы, и инструменты графа доступны с первого шага.
-	a.mcp.EnsureStartedBackground()
 	a.tools.MCPCall = func(ctx context.Context, name, argsJSON string) (string, error) {
 		if a.mcp == nil {
 			return "", fmt.Errorf("MCP is not configured")
@@ -288,6 +286,13 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 	a.loadRules()
+	// Проект открыт — теперь у MCP-серверов без своего cwd есть рабочий каталог.
+	a.syncMCPFromConfig()
+	// Включённые MCP-серверы поднимаем сразу, а не на первом прогоне: к первому
+	// заданию они уже готовы, и инструменты графа доступны с первого шага.
+	if a.mcp != nil {
+		a.mcp.EnsureStartedBackground()
+	}
 	costing.ApplyPersisted(a.cfg)
 	a.applyUpdateSource()
 	go a.priceRefreshLoop()
@@ -944,21 +949,63 @@ func (a *App) stopBackgroundWork() {
 	a.StopTerminal()
 }
 
+// syncMCPFromConfig переписывает конфиги MCP в менеджер. Stdio-серверу без
+// своего cwd подставляется корень активной папки проекта: серверы, привязанные
+// к каталогу (SpannerCG ищет .spannercg/ от рабочего каталога), должны видеть
+// проект, а не папку, из которой запущено приложение.
 func (a *App) syncMCPFromConfig() {
 	if a.mcp == nil || a.cfg == nil {
 		return
 	}
 	raw := a.cfg.MCPServers()
+	root := a.mcpWorkspaceRoot()
+	prevCWD := map[string]string{}
+	for _, c := range a.mcp.Configs() {
+		prevCWD[c.ID] = c.CWD
+	}
+	var restart []string
+	running := map[string]bool{}
+	for _, id := range a.mcp.RunningIDs() {
+		running[id] = true
+	}
 	cfgs := make([]mcp.ServerConfig, 0, len(raw))
 	for _, s := range raw {
+		implicit := strings.TrimSpace(s.CWD) == "" && !strings.EqualFold(s.Transport, "http")
+		if implicit && prevCWD[s.ID] != root {
+			// Рабочий каталог по умолчанию сменился вместе с проектом: сессию
+			// со старым cwd гасим и поднимаем заново уже в новой папке.
+			if running[s.ID] {
+				restart = append(restart, s.ID)
+			}
+			_ = a.mcp.Stop(s.ID)
+		}
+		cwd := s.CWD
+		if implicit && root != "" {
+			cwd = root
+		}
 		cfgs = append(cfgs, mcp.ServerConfig{
 			ID: s.ID, Label: s.Label, Enabled: s.Enabled, Transport: s.Transport,
-			Command: s.Command, Args: s.Args, Env: s.Env, CWD: s.CWD,
+			Command: s.Command, Args: s.Args, Env: s.Env, CWD: cwd,
 			URL: s.URL, Headers: s.Headers, ClientID: s.ClientID, AllowPrivate: s.AllowPrivate,
 			TimeoutSec: s.TimeoutSec, EnabledTools: s.EnabledTools,
 		})
 	}
 	a.mcp.SetConfigs(cfgs)
+	if len(restart) > 0 {
+		a.mcp.StartBackground(restart)
+	}
+}
+
+// mcpWorkspaceRoot — каталог проекта, который получают MCP-серверы без своего cwd.
+func (a *App) mcpWorkspaceRoot() string {
+	if a.ws == nil {
+		return ""
+	}
+	if root, err := a.ws.ActiveRoot(); err == nil && root != "" {
+		return root
+	}
+	root, _ := a.ws.PrimaryRoot()
+	return root
 }
 
 func cfgMCPFromMCP(c mcp.ServerConfig) config.MCPServerSettings {
@@ -4187,6 +4234,8 @@ func (a *App) OpenProject(path string) (*workspace.Project, error) {
 		p = updated
 	}
 	a.loadRules()
+	// Другой проект — другой рабочий каталог для MCP-серверов без своего cwd.
+	a.syncMCPFromConfig()
 	return p, nil
 }
 

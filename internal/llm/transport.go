@@ -1,4 +1,5 @@
 // Edited by nc.ai 1.1.4 on macbook 2026-11-08 19:05:02
+// Edited by nc.ai 1.3.7 on Papasha 2026-12-22 21:08:48
 package llm
 
 import (
@@ -33,7 +34,9 @@ const (
 // origin (CloudFront читает origin с таймаутом), поможет смена модели/маршрута.
 const (
 	DefaultHTTP2Ping = 20 * time.Second
-	pingWaitTimeout  = 10 * time.Second
+	// 30 с, а не 10: на длинных «раздумьях» модели edge отвечает на PING с задержкой,
+	// а DATA при этом идёт — короткое ожидание убивало живой поток.
+	pingWaitTimeout = 30 * time.Second
 )
 
 var (

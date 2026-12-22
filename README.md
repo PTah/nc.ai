@@ -27,6 +27,7 @@
 <!-- Edited by nc.ai 1.3.4 on Papasha 2026-12-20 14:00:25 -->
 <!-- Edited by nc.ai 1.3.7 on macbook 2026-12-20 21:22:11 -->
 <!-- Edited by nc.ai 1.3.10 on new-admin-pc 2026-12-21 17:26:13 -->
+<!-- Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:55:34 -->
 # NotCursor.ai
 
 [English](README.en.md) · **Русский**
@@ -40,7 +41,7 @@ AI-агент для работы с кодом в отдельном окне: 
 Keychain / Windows Credential Manager), история чатов — локально. Наружу уходит только запрос к
 тому провайдеру LLM, которого вы выбрали сами.
 
-**Версия:** `1.3.11` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
+**Версия:** `1.3.12` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
 
 ## Быстрый старт
 
@@ -260,8 +261,10 @@ MCP-серверы подключаются в **Settings → Агент и MCP*
 включает рекомендованные инструменты, дальше галочками отмечается, что отдать модели. Имена
 инструментов для провайдера — `mcp__<сервер>__<tool>`, схемы висят в промпте только у включённых.
 
-- **Локальные (stdio)** — Codebase Memory, Cognee, Playwright, **Semgrep** (security review) и любые
-  `npx`/`uvx`-серверы: пресет ставит пакет и прописывает команду.
+- **Локальные (stdio)** — Codebase Memory, Cognee, Playwright, **Semgrep** (security review),
+  **SpannerCG** (экспериментальный, по умолчанию не подключён: локальный граф кода без облака —
+  `npx -y @google-cloud/spannercg index .` в корне проекта → один инструмент `spannercg_explore`)
+  и любые `npx`/`uvx`-серверы: пресет ставит пакет и прописывает команду.
 - **Hosted (Streamable HTTP)** — с 1.1.16: «Добавить URL-сервер» → `https://host/mcp` → кнопка
   **«Войти»** (OAuth: discovery, динамическая регистрация клиента, PKCE, локальный редирект) либо
   статический токен в `headers`. Токены лежат в системном хранилище секретов, не в `settings.json`;

@@ -58,6 +58,29 @@ func TestEnsureInstalled_PipAlreadyOrInstall(t *testing.T) {
 	}
 }
 
+// npx-пресет с собственными аргументами сервера (SpannerCG: serve --mcp) не
+// должен их терять ни при прямом резолве в node, ни в npx-фолбэке, ни при
+// rewriteCommand.
+func TestNpxPresetKeepsServeArgs(t *testing.T) {
+	p, ok := PresetByID("spannercg")
+	if !ok {
+		t.Fatal("spannercg preset missing")
+	}
+	if got := strings.Join(npxFallbackArgs(p.Install.Package, p.Server.Args), " "); got != "-y @google-cloud/spannercg serve --mcp" {
+		t.Fatalf("npxFallbackArgs=%q", got)
+	}
+	resolved := append([]string{"/opt/spannercg/dist/bin/codegraph.js"}, extraNpxArgs(p.Server.Args)...)
+	if strings.Join(resolved[1:], " ") != "serve --mcp" {
+		t.Fatalf("resolved args lost serve flags: %v", resolved)
+	}
+	cfg := p.Server
+	cfg.Normalize()
+	rewriteCommand(&cfg)
+	if !strings.Contains(strings.Join(cfg.Args, " "), "serve --mcp") {
+		t.Fatalf("rewriteCommand dropped serve flags: %q %v", cfg.Command, cfg.Args)
+	}
+}
+
 func TestPresetCommandsMatchInstall(t *testing.T) {
 	for _, p := range Presets() {
 		if p.Install.Kind == "" {

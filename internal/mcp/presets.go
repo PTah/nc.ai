@@ -1,4 +1,5 @@
 // Edited by nc.ai 0.8.5.3 on macbook 2026-10-12 21:49:38
+// Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:53:41
 package mcp
 
 // Preset is a ready-made MCP server config for Settings → MCP.
@@ -153,6 +154,32 @@ func Presets() []Preset {
 				"semgrep_scan с нужным config, если нужен более широкий охват. Вывод — конкретные " +
 				"находки с file:line и правилом; не пересказывай его в чате, а сведи в findings[]. " +
 				"Не запускай по всему репозиторию без причины — это долго.",
+		},
+		{
+			ID:    "spannercg",
+			Label: "SpannerCG",
+			Description: "Граф кода с одним главным инструментом spannercg_explore: в один вызов отдаёт исходники " +
+				"нужных символов с номерами строк, call path и blast radius. Локальный режим без облака " +
+				"(SQLite в .spannercg/), Cloud Spanner нужен только для общей базы команды. " +
+				"Источник: npm @google-cloud/spannercg / github.com/cloudspannerecosystem/spannercg. Node.js 22.16+.",
+			Server: ServerConfig{
+				ID:         "spannercg",
+				Label:      "SpannerCG",
+				Enabled:    true,
+				Transport:  "stdio",
+				Command:    "npx",
+				Args:       []string{"-y", "@google-cloud/spannercg", "serve", "--mcp"},
+				TimeoutSec: 240,
+			},
+			Install: InstallSpec{
+				Kind:    "npx",
+				Package: "@google-cloud/spannercg",
+			},
+			SuggestedTools: []string{"spannercg_explore"},
+			UsageHint: "Один раз на проект (в корне): npx -y @google-cloud/spannercg index . — строит .spannercg/ " +
+				"локально, без облака. Дальше один вызов spannercg_explore с вопросом или именами символов " +
+				"вместо цикла grep/read: вернувшийся исходник считается прочитанным, номера строк — как в read_file. " +
+				"Другая папка workspace — projectPath в аргументах.",
 		},
 	}
 }

@@ -19,6 +19,23 @@ func TestGoAwayIsTransient(t *testing.T) {
 	}
 }
 
+// Транспорт сам закрыл HTTP/2-соединение (health-check PING без ответа) посреди
+// ответа: «0 с тишины» при уже принятых строках — это обрыв на ходу, повторяем.
+func TestClientConnectionLostIsTransient(t *testing.T) {
+	err := errors.New(`stream read: обрыв после 0 с тишины (строк получено: 418): http2: client connection lost`)
+	if !isTransientError(err) {
+		t.Fatalf("client connection lost должен считаться временной сетевой ошибкой: %v", err)
+	}
+	for _, s := range []string{
+		"stream read: http2: transport: cannot retry err",
+		"stream read: stream error: stream ID 15; INTERNAL_ERROR",
+	} {
+		if !isTransientError(errors.New(s)) {
+			t.Fatalf("ожидали временную ошибку: %s", s)
+		}
+	}
+}
+
 func TestChatRetriesAfterGoAway(t *testing.T) {
 	p := &fakeProvider{errs: []error{errors.New(
 		"stream read: обрыв после 20 с тишины (строк получено: 4): http2: server sent GOAWAY and closed the connection; LastStreamID=53, ErrCode=NO_ERROR, debug=\"\"")}}

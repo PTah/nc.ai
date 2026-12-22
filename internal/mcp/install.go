@@ -27,6 +27,12 @@ type InstallResult struct {
 	Already  bool     `json:"already,omitempty"`
 }
 
+// npxFallbackArgs builds `npx -y <pkg> <server args>` so a preset keeps its
+// serve flags even when the package cannot be resolved to a direct node entry.
+func npxFallbackArgs(pkg string, serverArgs []string) []string {
+	return append([]string{"-y", pkg}, extraNpxArgs(serverArgs)...)
+}
+
 // EnsureInstalled downloads the preset package if needed and returns a ServerConfig
 // ready to save (absolute binary path when resolved).
 func EnsureInstalled(ctx context.Context, presetID string) (ServerConfig, InstallResult, error) {
@@ -50,13 +56,16 @@ func EnsureInstalled(ctx context.Context, presetID string) (ServerConfig, Instal
 		// Resolve once, at install time, to a direct `node <entry.js>` so the
 		// persisted config never spawns an npx/cmd.exe wrapper at runtime.
 		// Offline (or unresolvable package) falls back to `node npx-cli.js`.
+		// Server arguments that follow the package name (e.g. "serve --mcp")
+		// must survive the rewrite, otherwise the preset starts a bare CLI.
+		extra := extraNpxArgs(cfg.Args)
 		if bin, args, ok := resolveNpxToNode(ctx, p.Install.Package, true); ok {
 			cfg.Command = bin
-			cfg.Args = args
-			res.Message = "пакет " + p.Install.Package + " запускается напрямую: node " + strings.Join(args, " ")
+			cfg.Args = append(args, extra...)
+			res.Message = "пакет " + p.Install.Package + " запускается напрямую: node " + strings.Join(cfg.Args, " ")
 		} else {
 			cfg.Command = "npx"
-			cfg.Args = []string{"-y", p.Install.Package}
+			cfg.Args = npxFallbackArgs(p.Install.Package, cfg.Args)
 			res.Message = "npx подтянет пакет при первом запуске: " + p.Install.Package
 		}
 		res.OK = true
@@ -146,7 +155,7 @@ func EnsureInstalled(ctx context.Context, presetID string) (ServerConfig, Instal
 		if err != nil {
 			// npx fallback so the preset still works.
 			cfg.Command = "npx"
-			cfg.Args = []string{"-y", p.Install.Package}
+			cfg.Args = npxFallbackArgs(p.Install.Package, cfg.Args)
 			rewriteCommand(&cfg)
 			res.OK = true
 			res.Message = "npm install прошёл, бинарь не в PATH — используем npx -y " + p.Install.Package

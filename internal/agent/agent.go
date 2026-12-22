@@ -1131,6 +1131,10 @@ func isTransientError(err error) bool {
 		// HTTP/2: сервер закрыл соединение кадром GOAWAY посреди потока (в т.ч. NO_ERROR) —
 		// это обрыв связи, а не отказ провайдера: лечится повтором, как обычный reset.
 		"goaway",
+		// HTTP/2: транспорт сам закрыл соединение (health-check PING без ответа за
+		// pingWaitTimeout) или поток упал на уровне h2 — поток рвётся на ходу, но это
+		// та же потеря связи: ответ дописываем с места обрыва.
+		"client connection lost", "http2: transport", "stream error:",
 		// provider-side transient states
 		"перегружена", "лимит запросов", "позднее", "rate limit",
 		"temporarily unavailable", "недоступен", "overloaded",

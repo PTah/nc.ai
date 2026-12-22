@@ -222,6 +222,14 @@ func (m *Manager) EnsureStartedBackground() {
 	}
 }
 
+// StartBackground starts the given servers without blocking the caller (used
+// after the project folder changed and cwd-bound sessions were stopped).
+func (m *Manager) StartBackground(ids []string) {
+	for _, id := range ids {
+		go func(id string) { _, _ = m.Start(m.lifetime, id) }(id)
+	}
+}
+
 // RunningIDs returns ids of servers with a live session.
 func (m *Manager) RunningIDs() []string {
 	m.mu.Lock()

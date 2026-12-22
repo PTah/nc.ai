@@ -34,6 +34,7 @@
 // Edited by nc.ai 1.2.17 on macbook 2026-11-28 08:52:28
 // Edited by nc.ai 1.3.4 on Papasha 2026-12-20 14:00:23
 // Edited by nc.ai 1.3.7 on macbook 2026-12-20 21:22:11
+// Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:55:27
 package appmeta
 
 import "time"
@@ -41,7 +42,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.3.11"
+	Version = "1.3.12"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty
@@ -87,16 +88,16 @@ func retiredAt(at time.Time, now time.Time) bool {
 // Highlights are author-written release notes for the Welcome splash (not git log).
 // Keep at most 5 items; update manually for each release.
 var HighlightsRU = []string{
-	"Маска *** в чате — только для логинов и паролей: обычные слова вроде Windows, docs и status больше не прячутся",
-	"Remote LLM Egress: запросы к ИИ уходят с VPS через VPN; MCP-процессы гасятся деревом",
+	"Обрыв HTTP/2 посреди ответа (http2: client connection lost) лечится повтором: ответ дописывается с места обрыва, PING ждёт ответ 30 с",
+	"Экспериментальный MCP-пресет SpannerCG — локальный граф кода без облака, один инструмент spannercg_explore; по умолчанию не подключён",
 	"Новый проект одной фразой: «Создай репо и выложи на Home / на гитхаб / на work» — папка, git, репозиторий, push и проект в дашборде",
 	"Резервный провайдер: длинный лимит или перегрузка — прогон один раз продолжает на резерве, а не падает",
 	"Несколько папок в одном workspace и multitask: несколько прогонов параллельно",
 }
 
 var HighlightsEN = []string{
-	"The *** mask in chat covers only logins and passwords: ordinary words like Windows, docs and status stay visible",
-	"Remote LLM Egress: LLM API calls leave via a VPS over VPN; the agent and PowerShell stay on this PC",
+	"An HTTP/2 break mid-answer (http2: client connection lost) is retried: the answer continues from the break point, PING waits 30 s",
+	"Experimental SpannerCG MCP preset — a local code graph with no cloud and a single spannercg_explore tool; off by default",
 	"A new project in one sentence: \"create a repo and publish it to Home / github / work\" — folder, git, remote repo, push and a dashboard project",
 	"Fallback provider: on a long rate limit or an overload the run continues once on the backup instead of failing",
 	"Multi-folder workspaces and multitask: several agent runs in parallel",
