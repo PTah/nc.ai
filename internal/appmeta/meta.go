@@ -43,7 +43,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.3.13"
+	Version = "1.3.14"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty
@@ -89,7 +89,7 @@ func retiredAt(at time.Time, now time.Time) bool {
 // Highlights are author-written release notes for the Welcome splash (not git log).
 // Keep at most 5 items; update manually for each release.
 var HighlightsRU = []string{
-	"Маска *** в чате: пароли из TSV-таблицы logins теперь скрываются, а Go-код с login больше не превращается в звёздочки",
+	"Маска *** в чате: хосты, IP и домены больше не прячутся — звёздочки только для логинов и паролей",
 	"Экспериментальный MCP-пресет SpannerCG — локальный граф кода без облака, один инструмент spannercg_explore; по умолчанию не подключён",
 	"Новый проект одной фразой: «Создай репо и выложи на Home / на гитхаб / на work» — папка, git, репозиторий, push и проект в дашборде",
 	"Резервный провайдер: длинный лимит или перегрузка — прогон один раз продолжает на резерве, а не падает",
@@ -97,7 +97,7 @@ var HighlightsRU = []string{
 }
 
 var HighlightsEN = []string{
-	"*** mask in chat: passwords from the TSV logins table are now hidden, and Go code with login is no longer turned into stars",
+	"*** mask in chat: hosts, IPs and domains are no longer hidden — stars only for logins and passwords",
 	"Experimental SpannerCG MCP preset — a local code graph with no cloud and a single spannercg_explore tool; off by default",
 	"A new project in one sentence: \"create a repo and publish it to Home / github / work\" — folder, git, remote repo, push and a dashboard project",
 	"Fallback provider: on a long rate limit or an overload the run continues once on the backup instead of failing",

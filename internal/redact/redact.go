@@ -256,11 +256,22 @@ func looksLikeFile(s string) bool {
 	return fileExtRe.MatchString(s)
 }
 
+// looksLikeHost сообщает, что значение — IP, домен/хостнейм или URL, а не
+// логин/пароль. Такие идентификаторы в маску не попадают: иначе «192.168.160.117»
+// и «zabbix.kalinamall.ru» из вывода агента превращали переписку в сплошные
+// звёздочки, и было непонятно, о чём идёт речь.
+func looksLikeHost(s string) bool {
+	if ipv4Re.MatchString(s) {
+		return true
+	}
+	return strings.Contains(s, ".") || strings.Contains(s, "://")
+}
+
 // rememberableLogin решает, стоит ли прятать логин. Типовые (Admin/user) и
 // короткие обычные слова (deploy) не трогаем; личные логины — длинные или с
-// цифрой/символом — прячем.
+// цифрой/символом — прячем. Хосты/IP/домены логином не считаем.
 func rememberableLogin(s string) bool {
-	if stopCredValue[strings.ToLower(s)] || cyrillicRe.MatchString(s) {
+	if stopCredValue[strings.ToLower(s)] || cyrillicRe.MatchString(s) || looksLikeHost(s) {
 		return false
 	}
 	if len([]rune(s)) < minSecretLen {
@@ -301,7 +312,7 @@ func credLineParts(line string) []string {
 		if rememberableLogin(login) {
 			out = append(out, login)
 		}
-		if !stopCredValue[pp] && len([]rune(pass)) >= minSecretLen && !cyrillicRe.MatchString(pass) {
+		if !stopCredValue[pp] && !looksLikeHost(pass) && len([]rune(pass)) >= minSecretLen && !cyrillicRe.MatchString(pass) {
 			out = append(out, pass)
 		}
 	}

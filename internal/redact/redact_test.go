@@ -123,6 +123,26 @@ func TestSecretsFromFreeFormMessage(t *testing.T) {
 	}
 }
 
+// Инцидент: хосты, IP и домены попадали в маску через свободные формы
+// («логин zabbix.kalinamall.ru», пары «svc2/example.com (ip)»), и дальше ответ
+// агента превращался в «на ***». Хост-идентификаторы секретами не считаем.
+func TestSecretsKeepsHostsIPsDomains(t *testing.T) {
+	resetRemembered()
+	defer resetRemembered()
+
+	for _, msg := range []string{
+		"логин zabbix.kalinamall.ru и пароль hunter2secret",
+		"service → svc2/example.com (10.0.0.1)",
+		"проверь 192.168.160.117 и ext.kalinamall.ru",
+	} {
+		for _, v := range Secrets(msg) {
+			if looksLikeHost(v) {
+				t.Fatalf("Secrets(%q) вернул хост/домен %q", msg, v)
+			}
+		}
+	}
+}
+
 func TestSecretsIgnoresPlainRussian(t *testing.T) {
 	if got := Secrets("внеси его в файл logins и добавь проверку бэкапов"); len(got) != 0 {
 		t.Fatalf("в обычной фразе нет секретов, а нашли %v", got)
