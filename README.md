@@ -28,6 +28,7 @@
 <!-- Edited by nc.ai 1.3.7 on macbook 2026-12-20 21:22:11 -->
 <!-- Edited by nc.ai 1.3.10 on new-admin-pc 2026-12-21 17:26:13 -->
 <!-- Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:55:34 -->
+<!-- Edited by nc.ai 1.3.12 on new-admin-pc 2026-12-23 14:01:48 -->
 # NotCursor.ai
 
 [English](README.en.md) · **Русский**
@@ -41,7 +42,7 @@ AI-агент для работы с кодом в отдельном окне: 
 Keychain / Windows Credential Manager), история чатов — локально. Наружу уходит только запрос к
 тому провайдеру LLM, которого вы выбрали сами.
 
-**Версия:** `1.3.12` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
+**Версия:** `1.3.13` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
 
 ## Быстрый старт
 

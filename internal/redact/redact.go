@@ -20,7 +20,15 @@ var (
 	// basicRe masks Authorization: Basic <base64>.
 	basicRe = regexp.MustCompile(`(?i)(authorization:\s*basic\s+)[a-z0-9+/=]{6,}`)
 	// keyEqRe masks login/password assignments: password=…, логин: …
-	keyEqRe = regexp.MustCompile(`(?i)((?:` + credKeyAlt + `)["']?\s*[:=]\s*["']?)([^\s"'\\]{6,})`)
+	keyEqRe = regexp.MustCompile(`(?i)(` + credKeyAlt + `)(["']?\s*[:=]\s*["']?)([^\s"'\\]{6,})`)
+)
+
+// loginNameRe — ключи-логины (не пароли): значение под ними маскируем только
+// когда оно похоже на настоящий логин, а не на код («login = strings.Trim(...)»).
+var (
+	loginNameRe = regexp.MustCompile(`(?i)^(?:login|username|user|логин\pL*|пользовател\pL*)$`)
+	// codeValueRe — значение с кодом (скобки/фигурные скобки/точка с запятой).
+	codeValueRe = regexp.MustCompile(`[(){}[\];]`)
 )
 
 // String masks logins and passwords that must not leak into LLM context, logs, or UI.
@@ -30,8 +38,23 @@ func String(s string) string {
 	}
 	out := urlCredRe.ReplaceAllString(s, "${1}***@")
 	out = basicRe.ReplaceAllString(out, "${1}***")
-	out = keyEqRe.ReplaceAllString(out, "${1}***")
+	out = keyEqRe.ReplaceAllStringFunc(out, func(m string) string {
+		sub := keyEqRe.FindStringSubmatch(m)
+		if len(sub) < 4 {
+			return m
+		}
+		name, op, val := sub[1], sub[2], sub[3]
+		if loginNameRe.MatchString(name) && !bareCredValue(val) {
+			return m // «login = strings.Trim(...)» — код, а не кред
+		}
+		return name + op + "***"
+	})
 	return out
+}
+
+// bareCredValue — значение без кода: «vasya83» — да, «strings.Trim(...)» — нет.
+func bareCredValue(v string) bool {
+	return !codeValueRe.MatchString(v)
 }
 
 // LooksSecret reports whether s likely contains a login or password worth masking.
@@ -328,6 +351,7 @@ func RememberToolResult(s string) {
 	if strings.TrimSpace(s) == "" {
 		return
 	}
+	rememberTSVColumns(s)
 	for _, re := range []*regexp.Regexp{jsonKeyRe, flagAssignRe} {
 		for _, m := range re.FindAllStringSubmatch(s, -1) {
 			if len(m) > 3 {
@@ -346,6 +370,92 @@ func RememberToolResult(s string) {
 	for _, line := range strings.Split(s, "\n") {
 		rememberCredLine(line)
 	}
+}
+
+// credColumnRe / loginColumnRe — имена колонок TSV-таблицы с доступами
+// (файл logins: name / Address / ssh_port / login / password).
+var (
+	credColumnRe  = regexp.MustCompile(`(?i)^(?:login|username|password|passwd|pwd|pass|логин|парол\pL*)$`)
+	loginColumnRe = regexp.MustCompile(`(?i)^(?:login|username|логин)$`)
+	// lineNoRe — префикс «N|…», которым read_file нумерует строки.
+	lineNoRe = regexp.MustCompile(`^\s*\d+\|`)
+)
+
+// rememberTSVColumns запоминает логины и пароли из таблицы с заголовком
+// (файл logins): секция «##…», строка «# name … login … password» называет
+// колонки, дальше — строки значений. Раньше TSV-пароли не попадали в remembered,
+// и повтор пароля в ответе агента утекал в чат без маски.
+func rememberTSVColumns(content string) {
+	var cols, loginCols []int
+	sawSection := false
+	reset := func() { cols, loginCols = nil, nil }
+	for _, raw := range strings.Split(content, "\n") {
+		raw = lineNoRe.ReplaceAllString(raw, "")
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "##") {
+			sawSection = true
+			reset() // новая секция — колонки другие
+			continue
+		}
+		if sawSection && strings.HasPrefix(line, "#") {
+			reset()
+			hdr := splitCols(strings.TrimSpace(strings.TrimPrefix(line, "#")))
+			for i, c := range hdr {
+				name := strings.ToLower(strings.Trim(c, `"'`))
+				switch {
+				case loginColumnRe.MatchString(name):
+					loginCols = append(loginCols, i)
+					cols = append(cols, i)
+				case credColumnRe.MatchString(name):
+					cols = append(cols, i)
+				}
+			}
+			continue
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		cells := splitCols(raw)
+		if len(cells) < 2 {
+			continue
+		}
+		for _, i := range cols {
+			if i >= len(cells) {
+				continue
+			}
+			v := strings.TrimSpace(cells[i])
+			if v == "" || ipv4Re.MatchString(v) {
+				continue // пусто или IP — не кред
+			}
+			if isLoginColumn(loginCols, i) {
+				if rememberableLogin(v) {
+					rememberOne(v)
+				}
+			} else {
+				rememberOne(v)
+			}
+		}
+	}
+}
+
+func isLoginColumn(loginCols []int, i int) bool {
+	for _, c := range loginCols {
+		if c == i {
+			return true
+		}
+	}
+	return false
+}
+
+// splitCols разбивает строку таблицы на колонки: по табам, иначе по пробелам.
+func splitCols(s string) []string {
+	if strings.Contains(s, "\t") {
+		return strings.Split(s, "\t")
+	}
+	return strings.Fields(s)
 }
 
 // maskRemembered прячет запомненные значения: длинные раньше коротких, чтобы

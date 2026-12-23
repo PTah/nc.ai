@@ -1,4 +1,5 @@
 // Edited by nc.ai 0.8.7.7 on macbook 2026-10-16 22:51:13
+// Edited by nc.ai 1.3.12 on new-admin-pc 2026-12-23 11:53:44
 package redact
 
 import (
@@ -44,9 +45,9 @@ func TestDisplayMasksCommandSecrets(t *testing.T) {
 }
 
 func TestDisplayMasksJSONToolArgs(t *testing.T) {
-	in := `{"host":"192.168.128.1","user":"papatramp","password":"[topsecret]","command":"uname -a"}`
+	in := `{"host":"192.168.128.1","user":"trampuser","password":"[topsecret]","command":"uname -a"}`
 	out := Display(in)
-	for _, leak := range []string{"papatramp", "[topsecret]"} {
+	for _, leak := range []string{"trampuser", "[topsecret]"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("Display leaked %q in %q", leak, out)
 		}
@@ -59,7 +60,7 @@ func TestDisplayMasksJSONToolArgs(t *testing.T) {
 func TestStringMasksURLCredsAndBasic(t *testing.T) {
 	cases := map[string]string{
 		"https://user:pass@example.com/repo":                        "https://***@example.com/repo",
-		"git clone https://papatramp:secret@git.papatramp.ru/x.git": "git clone https://***@git.papatramp.ru/x.git",
+		"git clone https://trampuser:secret@git.trampuser.ru/x.git": "git clone https://***@git.trampuser.ru/x.git",
 		"Authorization: Basic dXNlcjpwYXNz":                         "Authorization: Basic ***",
 	}
 	for in, want := range cases {
@@ -238,5 +239,69 @@ func TestDisplayKeepsTechnicalWords(t *testing.T) {
 		if got := Display(in); got != in {
 			t.Fatalf("Display(%q) = %q, должен остаться как есть", in, got)
 		}
+	}
+}
+
+// Инцидент: «login = strings.Trim(...)» в исходнике превращался в «login = ***».
+// Ключи-логины с кодовым значением маскировать нельзя.
+func TestStringKeepsCodeAssignments(t *testing.T) {
+	in := "login = strings.Trim(strings.TrimSpace(login), trimValue)"
+	if got := String(in); got != in {
+		t.Fatalf("String mangles code: %q -> %q", in, got)
+	}
+	// Голый логин с обычным значением по-прежнему маскируется.
+	if got := String("login = TrampUser"); strings.Contains(got, "TrampUser") {
+		t.Fatalf("String leaked login: %q", got)
+	}
+}
+
+// TSV-таблица с доступами (файл logins): пароль из колонки должен запоминаться
+// и маскироваться в чате, даже если агент повторит его голым словом.
+func TestRememberTSVPasswordMasksInDisplay(t *testing.T) {
+	resetRemembered()
+	defer resetRemembered()
+
+	RememberToolResult("##Routers\n# name\tAddress\tssh_port\tlogin\tpassword\nbroker\t192.168.1.10\t22\ttrampuser\thunter2secret\n")
+
+	for _, in := range []string{
+		"Парольная аутентификация работает ([hunter2secret] на broker подтверждена)",
+		"| trampuser | hunter2secret |",
+	} {
+		if got := Display(in); containsAny(got, "hunter2secret") {
+			t.Fatalf("Display leaked TSV password: %q -> %q", in, got)
+		}
+	}
+	// Имя хоста и адрес из таблицы — не секрет, их маскировать не должны.
+	if got := Display("типы серверов (broker, rdgw)"); got != "типы серверов (broker, rdgw)" {
+		t.Fatalf("Display over-masked host name: %q", got)
+	}
+	if got := Display("host=192.168.1.10"); got != "host=192.168.1.10" {
+		t.Fatalf("Display over-masked address: %q", got)
+	}
+}
+
+// Логин из TSV-колонки маскируется; типовые admin/root — нет.
+func TestRememberTSVLoginColumn(t *testing.T) {
+	resetRemembered()
+	defer resetRemembered()
+
+	RememberToolResult("##Servers\n# name\tlogin\tpassword\nsrv1\tadmin\tS3cret\n")
+	if got := Display("логин admin"); got != "логин admin" {
+		t.Fatalf("типовой логин admin не должен маскироваться: %q", got)
+	}
+	if got := Display("password = S3cret"); strings.Contains(got, "S3cret") {
+		t.Fatalf("пароль из TSV должен маскироваться: %q", got)
+	}
+}
+
+// read_file возвращает строки с номерами «N|…» — TSV-парсер должен это снимать.
+func TestRememberTSVWithLineNumbers(t *testing.T) {
+	resetRemembered()
+	defer resetRemembered()
+
+	content := "     1|##Routers\n     2|# name\tAddress\tlogin\tpassword\n     3|gate\t192.168.1.11\tTrampUser\tS3cret\n"
+	RememberToolResult(content)
+	if got := Display("[S3cret] на gate"); strings.Contains(got, "S3cret") {
+		t.Fatalf("Display leaked password с номерами строк: %q", got)
 	}
 }
