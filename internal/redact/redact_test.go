@@ -143,6 +143,30 @@ func TestSecretsKeepsHostsIPsDomains(t *testing.T) {
 	}
 }
 
+// Имя сервера, совпадающее с логином («name=fifth … login=fifth»), не должно
+// запоминаться как секрет — иначе в ответе агента «fifth» превращается в «***».
+func TestRememberToolResultSkipsHostTaggedLogin(t *testing.T) {
+	resetRemembered()
+	defer resetRemembered()
+
+	RememberToolResult("name=fifth type=exchange login=fifth host=192.168.160.42 os=Windows auth=password password=S3cr3t")
+
+	for _, v := range remembered {
+		if strings.EqualFold(v, "fifth") {
+			t.Fatalf("имя сервера fifth запомнилось как секрет: %v", remembered)
+		}
+	}
+	found := false
+	for _, v := range remembered {
+		if v == "S3cr3t" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("пароль S3cr3t не запомнился: %v", remembered)
+	}
+}
+
 func TestSecretsIgnoresPlainRussian(t *testing.T) {
 	if got := Secrets("внеси его в файл logins и добавь проверку бэкапов"); len(got) != 0 {
 		t.Fatalf("в обычной фразе нет секретов, а нашли %v", got)

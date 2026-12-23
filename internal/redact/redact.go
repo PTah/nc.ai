@@ -102,6 +102,11 @@ var (
 	credPairRe = regexp.MustCompile(`[\x60'"]?\b([A-Za-z][A-Za-z0-9_.\-]{2,})[\x60'"]?\s*/\s*[\x60'"]?([^\s,;:()/\x60'"]{3,})`)
 	// fileExtRe — пароль не оканчивается на расширение файла (docs/TZ.md).
 	fileExtRe = regexp.MustCompile(`(?i)\.(md|go|ts|tsx|js|jsx|json|yml|yaml|txt|png|jpe?g|gif|svg|css|scss|html?|sh|bash|py|exe|zip|tar|gz|log|conf|cfg|toml|ini|xml|csv|pdf|db|sql|lock)$`)
+	// hostTagRe — явная метка идентификатора (не секрет): name=, host=, hostname=,
+	// server=, node=… Значение из такой метки в маску не попадает: сервер часто
+	// зовут так же, как его логин («name=fifth … login=fifth»), и тогда имя сервера
+	// в ответе агента превращалось в «***».
+	hostTagRe = regexp.MustCompile(`(?i)\b(?:name|hostname|host|servername|server|node|fqdn|dns)\b\s*["']?\s*[:=]\s*["']?([A-Za-z0-9_.\-]+)`)
 )
 
 // stopCredValue — слова, которые не являются ни логином, ни паролем: типовые
@@ -168,11 +173,12 @@ func Secrets(s string) []string {
 	if strings.TrimSpace(s) == "" {
 		return nil
 	}
+	hosts := hostTagValues(s)
 	var out []string
 	add := func(v string) {
 		appendOut := func(p string) {
 			p = strings.Trim(strings.TrimSpace(p), trimValue)
-			if len([]rune(p)) < minSecretLen || cyrillicRe.MatchString(p) {
+			if len([]rune(p)) < minSecretLen || cyrillicRe.MatchString(p) || hosts[strings.ToLower(p)] {
 				return
 			}
 			for _, have := range out {
@@ -267,6 +273,21 @@ func looksLikeHost(s string) bool {
 	return strings.Contains(s, ".") || strings.Contains(s, "://")
 }
 
+// hostTagValues собирает значения, помеченные как идентификаторы (name=, host=,
+// hostname=…). Это имена серверов/узлов, а не секреты: их не запоминаем, чтобы
+// не маскировать в ответе агента. IP пропускаем — их и так нигде не храним.
+func hostTagValues(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range hostTagRe.FindAllStringSubmatch(s, -1) {
+		v := strings.Trim(strings.TrimSpace(m[1]), trimValue)
+		if v == "" || ipv4Re.MatchString(v) {
+			continue
+		}
+		out[strings.ToLower(v)] = true
+	}
+	return out
+}
+
 // rememberableLogin решает, стоит ли прятать логин. Типовые (Admin/user) и
 // короткие обычные слова (deploy) не трогаем; личные логины — длинные или с
 // цифрой/символом — прячем. Хосты/IP/домены логином не считаем.
@@ -330,27 +351,28 @@ func credLineParts(line string) []string {
 }
 
 // rememberCredLine запоминает креды из свободной строки (файл/вывод команды).
-func rememberCredLine(line string) {
+func rememberCredLine(line string, hosts map[string]bool) {
 	for _, v := range credLineParts(line) {
-		rememberOne(v)
+		rememberOne(v, hosts)
 	}
 }
 
 // rememberOne запоминает одно значение, если оно достаточно длинное и не
 // кириллица (кириллицу не трогаем — это слова инструкции, а не секрет).
-func rememberOne(v string) {
+// Значения из hosts — имена серверов/узлов — не запоминаем.
+func rememberOne(v string, hosts map[string]bool) {
 	v = strings.Trim(strings.TrimSpace(v), trimValue)
-	if len([]rune(v)) < minSecretLen || cyrillicRe.MatchString(v) {
+	if len([]rune(v)) < minSecretLen || cyrillicRe.MatchString(v) || (hosts != nil && hosts[strings.ToLower(v)]) {
 		return
 	}
 	Remember(v)
 }
 
-func rememberParts(v string) {
+func rememberParts(v string, hosts map[string]bool) {
 	v = strings.Trim(strings.TrimSpace(v), trimValue)
-	rememberOne(v)
+	rememberOne(v, hosts)
 	for _, p := range splitCredParts(v) {
-		rememberOne(p)
+		rememberOne(p, hosts)
 	}
 }
 
@@ -362,24 +384,25 @@ func RememberToolResult(s string) {
 	if strings.TrimSpace(s) == "" {
 		return
 	}
+	hosts := hostTagValues(s)
 	rememberTSVColumns(s)
 	for _, re := range []*regexp.Regexp{jsonKeyRe, flagAssignRe} {
 		for _, m := range re.FindAllStringSubmatch(s, -1) {
 			if len(m) > 3 {
-				rememberParts(m[3])
+				rememberParts(m[3], hosts)
 			}
 		}
 	}
 	for _, m := range envAssignRe.FindAllStringSubmatch(s, -1) {
 		if len(m) > 3 && isSecretAssignment(m[1]) {
-			rememberParts(m[3])
+			rememberParts(m[3], hosts)
 		}
 	}
 	for _, m := range urlCredRe.FindAllStringSubmatch(s, -1) {
-		rememberParts(m[2])
+		rememberParts(m[2], hosts)
 	}
 	for _, line := range strings.Split(s, "\n") {
-		rememberCredLine(line)
+		rememberCredLine(line, hosts)
 	}
 }
 
@@ -443,10 +466,10 @@ func rememberTSVColumns(content string) {
 			}
 			if isLoginColumn(loginCols, i) {
 				if rememberableLogin(v) {
-					rememberOne(v)
+					rememberOne(v, nil)
 				}
 			} else {
-				rememberOne(v)
+				rememberOne(v, nil)
 			}
 		}
 	}
