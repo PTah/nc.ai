@@ -322,6 +322,70 @@ export function PickProjectRootDir() {
   return window['go']['main']['App']['PickProjectRootDir']();
 }
 
+export function PilotAct(arg1) {
+  return window['go']['main']['App']['PilotAct'](arg1);
+}
+
+export function PilotAnswerConfirm(arg1) {
+  return window['go']['main']['App']['PilotAnswerConfirm'](arg1);
+}
+
+export function PilotEnabled() {
+  return window['go']['main']['App']['PilotEnabled']();
+}
+
+export function PilotListMonitors() {
+  return window['go']['main']['App']['PilotListMonitors']();
+}
+
+export function PilotListWindows() {
+  return window['go']['main']['App']['PilotListWindows']();
+}
+
+export function PilotPause() {
+  return window['go']['main']['App']['PilotPause']();
+}
+
+export function PilotPermissions() {
+  return window['go']['main']['App']['PilotPermissions']();
+}
+
+export function PilotRequestPermissions() {
+  return window['go']['main']['App']['PilotRequestPermissions']();
+}
+
+export function PilotResume() {
+  return window['go']['main']['App']['PilotResume']();
+}
+
+export function PilotRetarget(arg1) {
+  return window['go']['main']['App']['PilotRetarget'](arg1);
+}
+
+export function PilotSetGoal(arg1) {
+  return window['go']['main']['App']['PilotSetGoal'](arg1);
+}
+
+export function PilotSetScript(arg1) {
+  return window['go']['main']['App']['PilotSetScript'](arg1);
+}
+
+export function PilotStart(arg1) {
+  return window['go']['main']['App']['PilotStart'](arg1);
+}
+
+export function PilotStatus() {
+  return window['go']['main']['App']['PilotStatus']();
+}
+
+export function PilotStop() {
+  return window['go']['main']['App']['PilotStop']();
+}
+
+export function PilotStreamOK() {
+  return window['go']['main']['App']['PilotStreamOK']();
+}
+
 export function PreferDeepSeekModel(arg1) {
   return window['go']['main']['App']['PreferDeepSeekModel'](arg1);
 }
@@ -494,6 +558,10 @@ export function SaveDeepSeekModel(arg1) {
   return window['go']['main']['App']['SaveDeepSeekModel'](arg1);
 }
 
+export function SaveEgress(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['SaveEgress'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function SaveEndSound(arg1) {
   return window['go']['main']['App']['SaveEndSound'](arg1);
 }
@@ -520,10 +588,6 @@ export function SaveGitTokenFor(arg1, arg2) {
 
 export function SaveHTTP2PingSec(arg1) {
   return window['go']['main']['App']['SaveHTTP2PingSec'](arg1);
-}
-
-export function SaveEgress(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['main']['App']['SaveEgress'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function SaveHTTPProtocol(arg1) {
@@ -584,6 +648,10 @@ export function SaveOpenRouterKey(arg1) {
 
 export function SaveOpenRouterModel(arg1) {
   return window['go']['main']['App']['SaveOpenRouterModel'](arg1);
+}
+
+export function SavePilotEnabled(arg1) {
+  return window['go']['main']['App']['SavePilotEnabled'](arg1);
 }
 
 export function SavePlanMode(arg1) {

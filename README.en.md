@@ -13,7 +13,10 @@ The agent reads and edits files in your project, runs commands, commits and push
 Keychain / Windows Credential Manager), chat history stays local. The only outbound traffic is the
 request to the LLM provider you picked yourself.
 
-**Version:** `1.2.16` · **Output:** `build/bin/NotCursor.exe` (Windows) and `build/bin/NotCursor.app` (macOS)
+Since 2.0.0 there is **Pilot** — a separate screen-control runtime: the agent sees a window,
+a game or the desktop and does what a person would do with mouse and keyboard, with no per-app plugin.
+
+**Version:** `2.0.2` · **Output:** `build/bin/NotCursor.exe` (Windows) and `build/bin/NotCursor.app` (macOS)
 
 ## Quick start
 
@@ -178,6 +181,7 @@ step, until the agent is done.
 | `web_search` / `fetch_url` | the web — with an SSRF guard: LAN, loopback and metadata addresses are blocked. Engine: DuckDuckGo (default) or DeepSeek Search & Fetch — Settings → Agent, with a fallback to DuckDuckGo on an API error |
 | `git_*` | status / diff / log / commit / push through the **system `git`** |
 | `ssh_*` | exec and key generation, keys taken from **`~/.ssh`** |
+| `pilot_start` / `pilot_stop` / `pilot_status` | Pilot session: goal, `ui`/`realtime` mode, status. The Agent does not click — Pilot drives the screen |
 
 **A new project in one sentence.** Say: "Create repo `my-service` and publish it to Home / github /
 work" — the agent calls `create_project` and does everything itself:
@@ -441,6 +445,31 @@ Hence the main practical snag: if a command works in the interactive session but
 `[exit 1]` and empty output — it lacked the `PATH` / aliases / venv from your profile (one-shot runs
 without a profile). Use the full path to the binary or run the command in the interactive session.
 
+## Pilot
+
+Pilot is not part of the coding-agent tool loop. It is a separate session: raw frames → policy →
+mouse and keyboard. It is **off** by default.
+
+How to start:
+
+1. Header **Pilot** button → **Enable Pilot**.
+2. Mode **ui** (apps and desktop) or **realtime** (games). Realtime needs a window, not the whole desktop.
+3. Pick a window. A goal is optional: without one you can click the preview by hand.
+4. **Start**. A HUD appears. Stop: HUD button, **Esc×2** or **Ctrl+Shift+F12**.
+
+| Mode | Policy | Input |
+|---|---|---|
+| `ui` | vision reads a still frame | click, drag, scroll, type, chords |
+| `realtime` | `controller` keeps heading on raw frames; the model is called rarely | hold, look, 8 ms tick |
+
+If the provider accepts video (Kimi / OpenRouter), realtime sends a short MJPEG clip; otherwise
+stills. During a session you can change the goal in text or with **Voice** (Web Speech, if the
+window provides it). Frames are not written to the chat log. Online games with anti-cheat may
+ban synthetic input.
+
+Full how-to (Russian): [docs/pilot.md](docs/pilot.md). Contract: [docs/pilot-api.md](docs/pilot-api.md).
+Plan: [docs/roadmap.md](docs/roadmap.md).
+
 ## Security
 
 - Secrets don't go to the model: `read_file` on `.env*`, `id_rsa`, `*.pem`, `*.key`, `*secret*` returns a
@@ -490,6 +519,8 @@ there's no separate header button.
   servers): key, model, base URL / folder id. For Custom: Lite mode, Auto-models, a speed indicator next
   to Rules — see [docs/local-models-ru.md](docs/local-models-ru.md).
 - **Agent** — steps limit, Plan mode, dangerous-tool confirmation, "Sound at the end of work".
+- **Pilot** — enabled in the Pilot panel (off by default). Agent tools are only
+  `pilot_start` / `pilot_stop` / `pilot_status`.
 - **Network** — protocol to providers (Auto / HTTP1.1), HTTP/2 keepalive, retry count and retry-series
   budget, a connection-drop counter with the last error and a reset button.
 - **Interface** — theme (Dark / Light), UI font and monospace font, "Show terminal" (`Ctrl-Shift-T`).
@@ -556,6 +587,7 @@ app.go                 # Wails façade / bindings
 main.go                # window: size, position, maximised
 frontend/src/          # React UI: chat, tabs, attachments, themes
 internal/agent/        # agent loop, retry, compaction, plan
+internal/pilot/        # Pilot: capture, policy, input, safety, HUD
 internal/llm/          # types, shared OpenAI-compat layer, providers/{deepseek,zai,openrouter,qwen,local,anthropic}
 internal/tools/        # registry + executor
 internal/netx/         # SSRF-safe HTTP
@@ -582,13 +614,16 @@ docs/                  # spec, architecture, protocols
 
 - [Spec (TZ)](docs/TZ.md)
 - [Build, install and release](docs/build-and-release.md)
-- [Roadmap](docs/roadmap.md) — subagents and local-server context plans
+- [Roadmap](docs/roadmap.md) — subagents, Pilot (screen control) and local-server context plans
+- [Pilot how-to](docs/pilot.md) — enable, pick a window, set a goal, stop (Russian)
+- [Pilot API](docs/pilot-api.md) — contract for controlling the screen, apps and games
 - [Architecture](docs/architecture/overview.md)
 - [Agent memory: map, symbol index, facts, history](docs/project-memory.md)
 - [AI protocols](docs/exchange-protocols/README.md)
 
 ## What's next
 
+- Pilot 2.0.0 already covers `ui` and `realtime`; shooter-level quality depends on the model, not the runtime;
 - diff viewer + LSP hints (edits are currently shown as an `apply_patch` card);
 - split `frontend/src/App.tsx` into hooks;
 - provider and model **per chat**: currently the provider is chosen globally (Settings → Provider, a single

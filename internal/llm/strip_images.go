@@ -11,13 +11,13 @@ const imageOmittedMark = "[image omitted — local model has no vision]"
 // Local llama.cpp / Ollama text-only servers reject multimodal history with
 // HTTP 500 ("image input is not supported") even when the current turn is text.
 func StripImages(m Message) (Message, bool) {
-	if !m.HasImages() {
+	if !m.HasImages() && !m.HasVideo() {
 		return m, false
 	}
 	out := m
 	var b strings.Builder
 	for _, p := range m.Parts {
-		if p.Type == "image_url" {
+		if p.Type == "image_url" || p.Type == "video_url" {
 			continue
 		}
 		if p.Type == "text" && p.Text != "" {

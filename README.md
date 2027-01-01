@@ -29,6 +29,7 @@
 <!-- Edited by nc.ai 1.3.10 on new-admin-pc 2026-12-21 17:26:13 -->
 <!-- Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:55:34 -->
 <!-- Edited by nc.ai 1.3.12 on new-admin-pc 2026-12-23 14:01:48 -->
+<!-- Edited by nc.ai 1.3.12 on Papasha 2026-12-25 20:58:26 -->
 # NotCursor.ai
 
 [English](README.en.md) · **Русский**
@@ -42,7 +43,10 @@ AI-агент для работы с кодом в отдельном окне: 
 Keychain / Windows Credential Manager), история чатов — локально. Наружу уходит только запрос к
 тому провайдеру LLM, которого вы выбрали сами.
 
-**Версия:** `1.3.15` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
+С 2.0.0 есть **Pilot** — отдельный runtime управления экраном: агент через ИИ видит окно,
+игру или рабочий стол и делает то же, что человек мышью и клавиатурой, без плагина под программу.
+
+**Версия:** `2.0.7` · **На выходе:** `build/bin/NotCursor.exe` (Windows) и `build/bin/NotCursor.app` (macOS)
 
 ## Быстрый старт
 
@@ -208,6 +212,7 @@ macOS (собирается только на macOS-хосте; скрипт с�
 | `create_project` | новый проект «под ключ» по фразе «создай репо X и выложи на Y»: папка + `git init` с первым коммитом + пустой репозиторий на GitHub/Gitea + `push -u origin master` + проект в дашборде; прогон переезжает туда с handoff |
 | `web_search` / `fetch_url` | веб — с SSRF-guard: LAN, loopback и metadata-адреса закрыты. Движок: DuckDuckGo (по умолчанию) или DeepSeek Search & Fetch — Settings → Agent, с откатом на DuckDuckGo при ошибке API |
 | `git_*` | status / diff / log / commit / push через **системный `git`** |
+| `pilot_start` / `pilot_stop` / `pilot_status` | сессия Pilot: цель, режим `ui`/`realtime`, статус. Кликов у Agent нет — экран ведёт сам Pilot |
 
 **Новый проект одной фразой.** Скажите: «Создай репо `my-service` и выложи его на Home / на гитхаб / на work» — агент вызовет
 `create_project` и сделает всё сам:
@@ -482,6 +487,32 @@ cmd `/C`. Рабочая папка — корень проекта, stdin за�
 (one-shot запускается без профиля). Указывайте полный путь к бинарю или запускайте команду в
 интерактивной сессии.
 
+## Pilot
+
+Pilot — не часть tool-loop кодинг-агента. Это отдельная сессия: захват сырых кадров → политика →
+мышь и клавиатура. По умолчанию **выключен**.
+
+Как начать:
+
+1. Кнопка **Pilot** в шапке → галочка **Включить Pilot**.
+2. Режим **ui** (программы и стол) или **realtime** (игры). В realtime нужно конкретное окно, не весь стол.
+3. Выберите окно. Цель необязательна: без цели можно кликать по превью вручную.
+4. **Старт**. Поверх работы появляется HUD. Стоп: кнопка на HUD, **Esc×2** или **Ctrl+Shift+F12**.
+
+Режимы:
+
+| Режим | Политика | Ввод |
+|---|---|---|
+| `ui` | vision смотрит still-кадр | клик, drag, scroll, печать, аккорды |
+| `realtime` | `controller` держит курс по сырым кадрам, модель зовётся редко | hold, look, тик 8 ms |
+
+Если провайдер умеет video (Kimi / OpenRouter), в realtime уходит короткий MJPEG-клип; иначе
+still. Во время сессии можно сменить цель текстом или кнопкой **Голос** (Web Speech, если окно
+его даёт). Кадры не пишутся в лог чата. Онлайн-игры с античитом могут банить синтетический ввод.
+
+Полная инструкция: [docs/pilot.md](docs/pilot.md). Контракт: [docs/pilot-api.md](docs/pilot-api.md).
+План: [docs/roadmap.md](docs/roadmap.md).
+
 ## Безопасность
 
 - Секреты не уезжают в модель: `read_file` по `.env*`, `id_rsa`, `*.pem`, `*.key`, `*secret*`
@@ -531,6 +562,8 @@ UI читает картинку из файла или буфера обмен�
 - **Provider** — DeepSeek / Z.ai / OpenRouter / Qwen (DashScope) / Yandex AI Studio / Local (несколько LAN-серверов): ключ, модель, base URL / folder id.
   Для Custom: режим Lite, Auto-models, индикатор скорости рядом с Rules — см. [docs/local-models-ru.md](docs/local-models-ru.md).
 - **Agent** — лимит шагов, Plan mode, подтверждение опасных инструментов, «Звук в конце работы».
+- **Pilot** — включается в панели Pilot (по умолчанию выкл.). Инструменты Agent только
+  `pilot_start` / `pilot_stop` / `pilot_status`.
 - **Network** — протокол к провайдерам (Auto / HTTP1.1), HTTP/2 keepalive, число повторов и бюджет
   серии повторов, счётчик обрывов связи с последней ошибкой и кнопкой сброса.
 - **Interface** — тема (Dark / Light), шрифт интерфейса и моноширинный, «Показывать терминал» (`Ctrl-Shift-T`).
@@ -597,6 +630,7 @@ app.go                 # Wails façade / bindings
 main.go                # окно: размер, позиция, maximised
 frontend/src/          # React UI: чат, вкладки, вложения, темы
 internal/agent/        # agent loop, retry, компакция, plan
+internal/pilot/        # Pilot: capture, policy, input, safety, HUD
 internal/llm/          # типы, общий OpenAI-compat слой, providers/{deepseek,zai,openrouter,qwen,local,anthropic}
 internal/tools/        # registry + executor
 internal/netx/         # SSRF-safe HTTP
@@ -624,13 +658,16 @@ docs/                  # ТЗ, архитектура, протоколы
 - [ТЗ](docs/TZ.md)
 - [Remote LLM Egress (VPS / VPN)](docs/egress.md) — токен, allowlist, установка `nc-egress`
 - [Сборка, установка и релиз](docs/build-and-release.md)
-- [Roadmap](docs/roadmap.md) — субагенты и планы по контексту локальных серверов
+- [Roadmap](docs/roadmap.md) — субагенты, Pilot (управление экраном) и планы по контексту
+- [Pilot: как пользоваться](docs/pilot.md) — включить, выбрать окно, цель, стоп
+- [Pilot API](docs/pilot-api.md) — контракт управления экраном, играми и программами
 - [Архитектура](docs/architecture/overview.md)
 - [Память агента: карта, индекс символов, факты, история](docs/project-memory.md)
 - [Протоколы AI](docs/exchange-protocols/README.md)
 
 ## Что дальше
 
+- Pilot 2.0.0 уже умеет `ui` и `realtime`; качество в шутере упирается в модель, не в каркас;
 - diff viewer + LSP-подсказки (сейчас правки показываются карточкой `apply_patch`);
 - diff viewer и LSP: пока простой редактор и `go vet` как инструмент;
 - разнести `frontend/src/App.tsx` на хуки;

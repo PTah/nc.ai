@@ -336,6 +336,10 @@ type Settings struct {
 	// MCPServers — реестр внешних MCP-серверов (см. docs/mcp.md). Секреты не здесь.
 	MCPServers []MCPServerSettings `json:"mcpServers,omitempty"`
 
+	// PilotEnabled включает runtime управления экраном (docs/pilot-api.md).
+	// По умолчанию выкл.: нет HUD и явного Start — нет захвата и ввода.
+	PilotEnabled bool `json:"pilotEnabled,omitempty"`
+
 	// LocalLite: short system prompt + reduced tools for weak local LLMs.
 	// Default false — full prompt/tools work better on capable coder models (7B+).
 	// Nil = unset → off (see LocalLiteEnabled).
@@ -1235,6 +1239,19 @@ func normalizeWebTools(v string) string {
 func (s *Store) SetPlanMode(on bool) error {
 	s.mu.Lock()
 	s.settings.PlanMode = on
+	s.mu.Unlock()
+	return s.Save()
+}
+
+func (s *Store) PilotEnabled() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings.PilotEnabled
+}
+
+func (s *Store) SetPilotEnabled(on bool) error {
+	s.mu.Lock()
+	s.settings.PilotEnabled = on
 	s.mu.Unlock()
 	return s.Save()
 }

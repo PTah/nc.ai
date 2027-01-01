@@ -13,6 +13,7 @@ import {main} from '../models';
 import {zai} from '../models';
 import {mcp} from '../models';
 import {chatstore} from '../models';
+import {spec} from '../models';
 import {agent} from '../models';
 
 export function AckWelcome():Promise<void>;
@@ -175,6 +176,38 @@ export function PickProjectParentDir():Promise<string>;
 
 export function PickProjectRootDir():Promise<string>;
 
+export function PilotAct(arg1:spec.Intent):Promise<void>;
+
+export function PilotAnswerConfirm(arg1:boolean):Promise<void>;
+
+export function PilotEnabled():Promise<boolean>;
+
+export function PilotListMonitors():Promise<Array<spec.MonitorInfo>>;
+
+export function PilotListWindows():Promise<Array<spec.WindowInfo>>;
+
+export function PilotPause():Promise<spec.Status>;
+
+export function PilotPermissions():Promise<spec.Permissions>;
+
+export function PilotRequestPermissions():Promise<void>;
+
+export function PilotResume():Promise<spec.Status>;
+
+export function PilotRetarget(arg1:spec.Target):Promise<spec.Status>;
+
+export function PilotSetGoal(arg1:string):Promise<spec.Status>;
+
+export function PilotSetScript(arg1:Array<spec.Decision>):Promise<void>;
+
+export function PilotStart(arg1:spec.StartRequest):Promise<spec.Status>;
+
+export function PilotStatus():Promise<spec.Status>;
+
+export function PilotStop():Promise<spec.Status>;
+
+export function PilotStreamOK():Promise<boolean>;
+
 export function PreferDeepSeekModel(arg1:Array<string>):Promise<string>;
 
 export function PreferKimiModel(arg1:Array<string>):Promise<string>;
@@ -261,6 +294,8 @@ export function SaveDeepSeekKey(arg1:string):Promise<void>;
 
 export function SaveDeepSeekModel(arg1:string):Promise<void>;
 
+export function SaveEgress(arg1:boolean,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<void>;
+
 export function SaveEndSound(arg1:boolean):Promise<void>;
 
 export function SaveFallbackModel(arg1:string):Promise<void>;
@@ -272,8 +307,6 @@ export function SaveGitAuth(arg1:string,arg2:string):Promise<void>;
 export function SaveGitHosts(arg1:Array<config.GitHost>):Promise<void>;
 
 export function SaveGitTokenFor(arg1:string,arg2:string):Promise<void>;
-
-export function SaveEgress(arg1:boolean,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<void>;
 
 export function SaveHTTP2PingSec(arg1:number):Promise<void>;
 
@@ -306,6 +339,8 @@ export function SaveNewsAI(arg1:boolean):Promise<void>;
 export function SaveOpenRouterKey(arg1:string):Promise<void>;
 
 export function SaveOpenRouterModel(arg1:string):Promise<void>;
+
+export function SavePilotEnabled(arg1:boolean):Promise<void>;
 
 export function SavePlanMode(arg1:boolean):Promise<void>;
 

@@ -59,6 +59,7 @@ import (
 	"notcursor.ai/app/internal/llm/providers/zai"
 	"notcursor.ai/app/internal/mcp"
 	"notcursor.ai/app/internal/netx"
+	"notcursor.ai/app/internal/pilot"
 	"notcursor.ai/app/internal/projindex"
 	"notcursor.ai/app/internal/projmem"
 	"notcursor.ai/app/internal/providernews"
@@ -79,6 +80,10 @@ type App struct {
 	ws    *workspace.Manager
 	tools *tools.Registry
 	mcp   *mcp.Manager
+	pilot *pilot.Runtime
+	// pilotMu защищает ленивое создание a.pilot: UI и инструменты агента
+	// могут прийти одновременно, второй Runtime означал бы второй HUD.
+	pilotMu sync.Mutex
 	llm   llm.Provider
 	chats *chatstore.Store
 
@@ -243,6 +248,8 @@ func (a *App) startup(ctx context.Context) {
 	a.tools.Chats = a.chats
 	a.tools.Shell = shell.ResolveShell(a.cfg.Get().Shell)
 	a.mcp = mcp.NewManager()
+	a.ensurePilot()
+	a.bindPilotTools()
 	a.mcp.SetCredentialSource(mcpCredentialSource{cfg: a.cfg})
 	a.mcp.OnEvent = func(msg string) { a.logAgentLine("mcp " + msg) }
 	a.syncMCPFromConfig()
@@ -946,6 +953,7 @@ func (a *App) stopBackgroundWork() {
 	if a.mcp != nil {
 		a.mcp.CloseAll()
 	}
+	a.stopPilot()
 	a.StopTerminal()
 }
 
@@ -1858,6 +1866,7 @@ func (a *App) GetSettings() map[string]any {
 		"subagentsMaxPerRun":   a.cfg.SubagentsMaxPerRun(),
 		"subagentsParallel":    a.cfg.SubagentsParallel(),
 		"mcpServers":           a.cfg.MCPServers(),
+		"pilotEnabled":         a.cfg.PilotEnabled(),
 		"visionModel":          deepseek.VisionModel,
 		"appDataDir":           appData,
 		"layoutProjectsW":      nonzero(s.LayoutProjectsW, 200),
@@ -5320,6 +5329,7 @@ func (a *App) RunAgentInSession(sessionID, runID, userMessage string, attachment
 		SubagentsAllowWrite: a.cfg.SubagentsAllowWrite(),
 		SubagentsMaxPerRun:  a.cfg.SubagentsMaxPerRun(),
 		SubagentsParallel:   a.cfg.SubagentsParallel(),
+		PilotEnabled:        a.cfg.PilotEnabled(),
 	}
 	// Канал «вслед»: SteerRun шлёт сюда сообщения, а луп прогона забирает их
 	// между шагами. Прогон при этом не прерывается.

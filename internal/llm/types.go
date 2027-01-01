@@ -5,9 +5,15 @@ import "context"
 
 // ContentPart is an OpenAI/DeepSeek multimodal content block.
 type ContentPart struct {
-	Type     string    `json:"type"` // text | image_url
+	Type     string    `json:"type"` // text | image_url | video_url
 	Text     string    `json:"text,omitempty"`
 	ImageURL *ImageURL `json:"image_url,omitempty"`
+	VideoURL *VideoURL `json:"video_url,omitempty"`
+}
+
+// VideoURL is a data URL or http URL for a short clip (Pilot P6).
+type VideoURL struct {
+	URL string `json:"url"`
 }
 
 type ImageURL struct {
@@ -150,9 +156,33 @@ func UserMultimodal(text string, imageDataURLs []string) Message {
 	return Message{Role: "user", Parts: parts, Content: text}
 }
 
+// UserVideo builds a user message with text + one video clip.
+func UserVideo(text, videoDataURL string) Message {
+	parts := make([]ContentPart, 0, 2)
+	if text != "" {
+		parts = append(parts, ContentPart{Type: "text", Text: text})
+	}
+	if videoDataURL != "" {
+		parts = append(parts, ContentPart{Type: "video_url", VideoURL: &VideoURL{URL: videoDataURL}})
+	}
+	if len(parts) == 1 && parts[0].Type == "text" {
+		return Message{Role: "user", Content: parts[0].Text}
+	}
+	return Message{Role: "user", Parts: parts, Content: text}
+}
+
 func (m Message) HasImages() bool {
 	for _, p := range m.Parts {
 		if p.Type == "image_url" {
+			return true
+		}
+	}
+	return false
+}
+
+func (m Message) HasVideo() bool {
+	for _, p := range m.Parts {
+		if p.Type == "video_url" {
 			return true
 		}
 	}

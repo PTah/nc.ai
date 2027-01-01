@@ -59,6 +59,8 @@ type Registry struct {
 	// коммит + репозиторий на хостинге + push + проект в дашборде. Возвращает
 	// маркер switch_project, чтобы прогон переехал в новый проект.
 	CreateProject func(ctx context.Context, args CreateProjectArgs) (string, error)
+	// Pilot is the screen-control bridge. Agent may only start/stop/status.
+	Pilot PilotBridge
 }
 
 // CreateProjectArgs — параметры инструмента create_project.
@@ -120,7 +122,7 @@ const maxCommandTimeout = 30 * time.Minute
 // when ToolConfirm is enabled.
 func DangerousTool(name string) bool {
 	switch name {
-	case "write_file", "apply_patch", "delete_file", "move_file", "run_terminal", "git_commit", "git_push", "ssh_exec":
+	case "write_file", "apply_patch", "delete_file", "move_file", "run_terminal", "git_commit", "git_push", "ssh_exec", "pilot_start":
 		return true
 	default:
 		return false
@@ -165,7 +167,7 @@ func SubagentWriteTool(name string) bool {
 func PlanBlocked(name string) bool {
 	switch name {
 	case "write_file", "apply_patch", "delete_file", "move_file", "run_terminal",
-		"git_commit", "git_push", "ssh_exec", "ssh_keygen":
+		"git_commit", "git_push", "ssh_exec", "ssh_keygen", "pilot_start":
 		return true
 	default:
 		return false
@@ -530,6 +532,8 @@ func (r *Registry) Execute(ctx context.Context, call llm.ToolCall) (string, erro
 			return "", err
 		}
 		return formatTodos(items), nil
+	case "pilot_start", "pilot_stop", "pilot_status":
+		return r.execPilot(ctx, name, args)
 	case "ask_user":
 		q, _ := args["question"].(string)
 		if strings.TrimSpace(q) == "" {

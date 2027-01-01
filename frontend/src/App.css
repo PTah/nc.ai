@@ -2981,6 +2981,69 @@ input[type="radio"]:focus-visible {
   .nc-clone-bar > span { transition: none; }
 }
 
+.nc-pilot-live {
+  outline: 1px solid #e0a100;
+}
+.nc-pilot-panel {
+  position: fixed;
+  top: 7rem;
+  right: 0.8rem;
+  z-index: 70;
+  width: min(28rem, calc(100vw - 1.6rem));
+  max-height: calc(100vh - 8rem);
+  overflow: auto;
+  padding: 0.75rem 0.85rem 0.9rem;
+  border: 1px solid var(--border-strong, var(--border, #333));
+  border-radius: 8px;
+  background: var(--panel-2, var(--panel, #1b1b1b));
+  color: var(--text, #ececef);
+  box-shadow: var(--shadow-lg, 0 8px 28px rgba(0, 0, 0, 0.35));
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.nc-pilot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.nc-pilot-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.nc-pilot-help,
+.nc-pilot-status,
+.nc-pilot-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.nc-pilot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+}
+.nc-pilot-row input[type='text'],
+.nc-pilot-row select {
+  width: 100%;
+}
+.nc-pilot-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+.nc-pilot-preview {
+  width: 100%;
+  max-height: 10rem;
+  object-fit: contain;
+  background: #111;
+  border-radius: 4px;
+  cursor: crosshair;
+}
+
 /* ── Reduced motion ──────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   button, .nc-ghost, .nc-tab, .nc-composer, input, textarea, select,

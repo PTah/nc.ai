@@ -29,6 +29,7 @@ internal/
   rules/                   загрузчик Cursor rules (global + project, рекурсивно)
   chatstore/               multi-session persistence + archive
   costing/                 token → USD (peak/off-peak)
+  pilot/                   P0–P6: controller realtime, stream/голос при поддержке провайдера
 ```
 
 ## Поток чата (текущий, 1.2.x)
@@ -112,3 +113,7 @@ prefix, иначе каждый шаг заново платит за весь �
 - **SSH без `InsecureIgnoreHostKey`**: `known_hosts` + trust-on-first-use.
 - **Ничего не теряется при сбое**: атомарная запись JSON с `.bak`.
 - **Агент умеет продолжать**: автоповторы transient-ошибок + ручной `Reconnect`.
+- **Pilot (ТЗ §3.4, P0–P6 в 2.0.0):** отдельный runtime, не tool-loop. Агент через ИИ должен уметь
+  всё, что человек делает за компьютером — любая программа, игра, рабочий стол — без
+  плагина под продукт. Инструкция: [`docs/pilot.md`](../pilot.md).
+  Контракт: [`docs/pilot-api.md`](../pilot-api.md).

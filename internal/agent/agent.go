@@ -239,6 +239,8 @@ type Runner struct {
 	AutoModels bool
 	// LocalLite uses a short system prompt + reduced tool set (weak local LLMs).
 	LocalLite bool
+	// PilotEnabled adds pilot_start/stop/status. Subagents and Lite never get them.
+	PilotEnabled bool
 	// LocalModels feeds PickLocalModel when AutoModels is on.
 	LocalModels []LocalModelInfo
 	// ProviderID is "deepseek", "zai", "openrouter", "qwen", "kimi", "yandex", "local", or "local:<id>".
@@ -662,6 +664,10 @@ func (r *Runner) systemPrompt() string {
 	if r.SubagentsEnabled && r.Depth == 0 && !r.subagentMode {
 		base += "\n\nSubagents: you may call tool `task` to explore many files in a nested context. " +
 			"Use it for broad search/review so this chat stays short; then act on the returned summary."
+	}
+	if r.PilotEnabled && r.Depth == 0 && !r.subagentMode && !r.LocalLite {
+		base += "\n\nДля кликов по экрану, игр и чужих GUI не выдумывай координаты и не шли SendKeys. " +
+			"Запусти pilot_start с целью и режимом ui или realtime. Сам экран не снимай."
 	}
 	if len(r.ExtraTools) > 0 && r.Depth == 0 && !r.subagentMode {
 		base += "\n\nMCP tools (names start with mcp__): for codebase navigation prefer graph/memory MCP " +
@@ -1379,6 +1385,7 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 		prog.beginStep(step + 1)
 		watch.onStep(step+1, model)
 		var toolSpecs []llm.ToolSpec
+		exploreStep := exploreToolsOnly
 		switch {
 		case r.subagentMode || r.Depth > 0:
 			toolSpecs = tools.SpecsForSubagent(r.SubagentsAllowWrite)
@@ -1395,6 +1402,9 @@ func (r *Runner) RunMessage(ctx context.Context, history []llm.Message, userMsg 
 		}
 		if len(r.ExtraTools) > 0 && r.Depth == 0 && !r.subagentMode {
 			toolSpecs = append(toolSpecs, r.ExtraTools...)
+		}
+		if r.PilotEnabled && r.Depth == 0 && !r.subagentMode && !r.LocalLite && !exploreStep {
+			toolSpecs = tools.WithPilotTools(toolSpecs)
 		}
 		// Never use tool_choice=required on Local: weak models dump broken JSON
 		// (e.g. write_file loops) into the chat instead of structured tool_calls.

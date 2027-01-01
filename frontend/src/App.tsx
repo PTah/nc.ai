@@ -34,6 +34,7 @@ import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import './App.css'
 import { DiffBlock, looksLikeDiff } from './DiffView'
+import { PilotPanel } from './PilotPanel'
 import {
   AppInfo,
   ArchiveChatSession,
@@ -958,7 +959,7 @@ function redactUserForDisplay(s: string): string {
     new RegExp(`(${USER_SECRET_ASSIGN})(\\s*[:=]\\s*)("[^"]*"|'[^']*'|[^\\s;&|]+)`, 'gi'),
     (m, key: string, op: string, val: string) => key + op + maskUserValue(val),
   )
-  // «логином papatramp», «пароль 'СуперВася'», «user bob» (в т.ч. падежи)
+  // «логином jdoe», «пароль 'СуперВася'», «user bob» (в т.ч. падежи)
   out = out.replace(
     new RegExp(`(^|[^A-Za-zА-Яа-яЁё])(${USER_SECRET_SPACE})([\\s:=]+)("[^"]*"|'[^']*'|[^\\s,;:]+)`, 'gi'),
     (m, pre: string, key: string, sep: string, val: string) => pre + key + sep + maskUserValue(val),
@@ -7362,6 +7363,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                     {localHealth.label}
                   </span>
                 ) : null}
+                <PilotPanel />
                 <span
                   className="nc-pill"
                   style={{cursor: 'pointer'}}
@@ -9205,7 +9207,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   </select>
                   <input
                     value={String(h.owner || '')}
-                    placeholder="владелец (PapaTramp)"
+                    placeholder="владелец (jdoe)"
                     style={{width: 160}}
                     onChange={(e) => updateGitHost(idx, { owner: e.target.value })}
                   />
@@ -9819,7 +9821,7 @@ async function refreshYandexModels(opts?: {applyPreferred?: boolean; notify?: bo
                   <input
                     value={updateMirrorUrl}
                     spellCheck={false}
-                    placeholder="http://192.168.x.x:3000/PapaTramp/nc.ai"
+                    placeholder="http://192.168.x.x:3000/jdoe/nc.ai"
                     title="Корень репозитория на зеркале (Gitea/GitHub-совместимый релизный API)"
                     onChange={(e) => setUpdateMirrorUrl(e.target.value)}
                     onBlur={() => void SaveUpdateMirror(true, updateMirrorUrl, updateMirrorToken)}

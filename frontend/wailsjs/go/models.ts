@@ -1,4 +1,3 @@
-// Edited by nc.ai 1.3.4 on Papasha 2026-12-20 13:56:16
 export namespace agent {
 	
 	export class Attachment {
@@ -353,6 +352,24 @@ export namespace costing {
 
 export namespace deepseek {
 	
+	export class CurrencyBalance {
+	    currency: string;
+	    available: number;
+	    granted: number;
+	    toppedUp: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CurrencyBalance(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currency = source["currency"];
+	        this.available = source["available"];
+	        this.granted = source["granted"];
+	        this.toppedUp = source["toppedUp"];
+	    }
+	}
 	export class AccountBalance {
 	    ok: boolean;
 	    availableUsd: number;
@@ -399,24 +416,6 @@ export namespace deepseek {
 		    return a;
 		}
 	}
-	export class CurrencyBalance {
-	    currency: string;
-	    available: number;
-	    granted: number;
-	    toppedUp: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new CurrencyBalance(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.currency = source["currency"];
-	        this.available = source["available"];
-	        this.granted = source["granted"];
-	        this.toppedUp = source["toppedUp"];
-	    }
-	}
 
 }
 
@@ -451,6 +450,18 @@ export namespace kimi {
 
 export namespace llm {
 	
+	export class VideoURL {
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VideoURL(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.url = source["url"];
+	    }
+	}
 	export class ImageURL {
 	    url: string;
 	    detail?: string;
@@ -469,6 +480,7 @@ export namespace llm {
 	    type: string;
 	    text?: string;
 	    image_url?: ImageURL;
+	    video_url?: VideoURL;
 	
 	    static createFrom(source: any = {}) {
 	        return new ContentPart(source);
@@ -479,6 +491,7 @@ export namespace llm {
 	        this.type = source["type"];
 	        this.text = source["text"];
 	        this.image_url = this.convertValues(source["image_url"], ImageURL);
+	        this.video_url = this.convertValues(source["video_url"], VideoURL);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -602,6 +615,7 @@ export namespace llm {
 	        this.signature = source["signature"];
 	    }
 	}
+	
 
 }
 
@@ -1164,6 +1178,368 @@ export namespace rules {
 	        this.state = source["state"];
 	        this.reason = source["reason"];
 	    }
+	}
+
+}
+
+export namespace spec {
+	
+	export class Intent {
+	    id?: string;
+	    kind: string;
+	    x?: number;
+	    y?: number;
+	    x2?: number;
+	    y2?: number;
+	    dx?: number;
+	    dy?: number;
+	    button?: string;
+	    key?: string;
+	    keys?: string[];
+	    text?: string;
+	    holdMs?: number;
+	    wheel?: number;
+	    confirmKind?: string;
+	    message?: string;
+	    windowId?: string;
+	    monitorId?: string;
+	    title?: string;
+	    exe?: string;
+	    surface?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Intent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.x2 = source["x2"];
+	        this.y2 = source["y2"];
+	        this.dx = source["dx"];
+	        this.dy = source["dy"];
+	        this.button = source["button"];
+	        this.key = source["key"];
+	        this.keys = source["keys"];
+	        this.text = source["text"];
+	        this.holdMs = source["holdMs"];
+	        this.wheel = source["wheel"];
+	        this.confirmKind = source["confirmKind"];
+	        this.message = source["message"];
+	        this.windowId = source["windowId"];
+	        this.monitorId = source["monitorId"];
+	        this.title = source["title"];
+	        this.exe = source["exe"];
+	        this.surface = source["surface"];
+	    }
+	}
+	export class Decision {
+	    intent: string;
+	    actions: Intent[];
+	    done: boolean;
+	    stepDone?: boolean;
+	    replan?: boolean;
+	    askUser?: string;
+	    confidence?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Decision(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.intent = source["intent"];
+	        this.actions = this.convertValues(source["actions"], Intent);
+	        this.done = source["done"];
+	        this.stepDone = source["stepDone"];
+	        this.replan = source["replan"];
+	        this.askUser = source["askUser"];
+	        this.confidence = source["confidence"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class FrameMeta {
+	    seq: number;
+	    nativeW: number;
+	    nativeH: number;
+	    modelW: number;
+	    modelH: number;
+	    dpi: number;
+	    black: boolean;
+	    capturedAtUnixMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FrameMeta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.seq = source["seq"];
+	        this.nativeW = source["nativeW"];
+	        this.nativeH = source["nativeH"];
+	        this.modelW = source["modelW"];
+	        this.modelH = source["modelH"];
+	        this.dpi = source["dpi"];
+	        this.black = source["black"];
+	        this.capturedAtUnixMs = source["capturedAtUnixMs"];
+	    }
+	}
+	
+	export class Rect {
+	    x: number;
+	    y: number;
+	    w: number;
+	    h: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Rect(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.w = source["w"];
+	        this.h = source["h"];
+	    }
+	}
+	export class MonitorInfo {
+	    id: string;
+	    rect: Rect;
+	    dpi: number;
+	    primary: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.rect = this.convertValues(source["rect"], Rect);
+	        this.dpi = source["dpi"];
+	        this.primary = source["primary"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Permissions {
+	    captureOk: boolean;
+	    inputOk: boolean;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Permissions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.captureOk = source["captureOk"];
+	        this.inputOk = source["inputOk"];
+	        this.detail = source["detail"];
+	    }
+	}
+	
+	export class Target {
+	    kind: string;
+	    windowId?: string;
+	    monitorId?: string;
+	    title?: string;
+	    pid?: number;
+	    exe?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Target(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.windowId = source["windowId"];
+	        this.monitorId = source["monitorId"];
+	        this.title = source["title"];
+	        this.pid = source["pid"];
+	        this.exe = source["exe"];
+	    }
+	}
+	export class StartRequest {
+	    mode: string;
+	    goal: string;
+	    target: Target;
+	    policy?: string;
+	    chatSessionId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StartRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.goal = source["goal"];
+	        this.target = this.convertValues(source["target"], Target);
+	        this.policy = source["policy"];
+	        this.chatSessionId = source["chatSessionId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Status {
+	    state: string;
+	    sessionId?: string;
+	    mode?: string;
+	    goal?: string;
+	    target?: Target;
+	    pauseReason?: string;
+	    intent?: string;
+	    heldKeys?: string[];
+	    frame?: FrameMeta;
+	    policy?: string;
+	    lastError?: string;
+	    step: number;
+	    planStep?: number;
+	    planTotal?: number;
+	    planText?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.sessionId = source["sessionId"];
+	        this.mode = source["mode"];
+	        this.goal = source["goal"];
+	        this.target = this.convertValues(source["target"], Target);
+	        this.pauseReason = source["pauseReason"];
+	        this.intent = source["intent"];
+	        this.heldKeys = source["heldKeys"];
+	        this.frame = this.convertValues(source["frame"], FrameMeta);
+	        this.policy = source["policy"];
+	        this.lastError = source["lastError"];
+	        this.step = source["step"];
+	        this.planStep = source["planStep"];
+	        this.planTotal = source["planTotal"];
+	        this.planText = source["planText"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class WindowInfo {
+	    kind: string;
+	    windowId?: string;
+	    monitorId?: string;
+	    title?: string;
+	    pid?: number;
+	    exe?: string;
+	    rect: Rect;
+	    minimized: boolean;
+	    foreground: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WindowInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.windowId = source["windowId"];
+	        this.monitorId = source["monitorId"];
+	        this.title = source["title"];
+	        this.pid = source["pid"];
+	        this.exe = source["exe"];
+	        this.rect = this.convertValues(source["rect"], Rect);
+	        this.minimized = source["minimized"];
+	        this.foreground = source["foreground"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

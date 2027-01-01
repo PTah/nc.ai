@@ -36,6 +36,7 @@
 // Edited by nc.ai 1.3.7 on macbook 2026-12-20 21:22:11
 // Edited by nc.ai 1.3.7 on Papasha 2026-12-22 20:55:27
 // Edited by nc.ai 1.3.12 on new-admin-pc 2026-12-23 14:01:44
+// Edited by nc.ai 1.3.12 on Papasha 2026-12-25 20:58:26
 package appmeta
 
 import "time"
@@ -43,7 +44,7 @@ import "time"
 // App identity. Bump Version when you want the Welcome splash to appear again.
 const (
 	Name    = "NotCursor.ai"
-	Version = "1.3.15"
+	Version = "2.0.7"
 )
 
 // DeepSeekProRetireRFC3339 is the announced V4 Pro retirement instant, empty
@@ -89,19 +90,19 @@ func retiredAt(at time.Time, now time.Time) bool {
 // Highlights are author-written release notes for the Welcome splash (not git log).
 // Keep at most 5 items; update manually for each release.
 var HighlightsRU = []string{
+	"Pilot по цели составляет план шагов, выполняет их по экрану и запоминает удачный сценарий для этой программы",
 	"Маска *** в чате: имя сервера, совпадающее с логином (fifth), больше не прячется — звёздочки только для настоящих логинов и паролей",
 	"Экспериментальный MCP-пресет SpannerCG — локальный граф кода без облака, один инструмент spannercg_explore; по умолчанию не подключён",
 	"Новый проект одной фразой: «Создай репо и выложи на Home / на гитхаб / на work» — папка, git, репозиторий, push и проект в дашборде",
 	"Резервный провайдер: длинный лимит или перегрузка — прогон один раз продолжает на резерве, а не падает",
-	"Несколько папок в одном workspace и multitask: несколько прогонов параллельно",
 }
 
 var HighlightsEN = []string{
+	"Pilot turns a goal into steps, carries them out from the screen, and remembers a successful procedure for that program",
 	"*** mask in chat: a server name that equals its login (fifth) is no longer hidden — stars only for real logins and passwords",
 	"Experimental SpannerCG MCP preset — a local code graph with no cloud and a single spannercg_explore tool; off by default",
 	"A new project in one sentence: \"create a repo and publish it to Home / github / work\" — folder, git, remote repo, push and a dashboard project",
 	"Fallback provider: on a long rate limit or an overload the run continues once on the backup instead of failing",
-	"Multi-folder workspaces and multitask: several agent runs in parallel",
 }
 
 // UICopy is localized chrome for the Welcome splash.
